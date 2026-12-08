@@ -121,12 +121,6 @@ class AnnotationSetSerializer(BaseSerializer):
         create_serializer_class=RelatedMaterialSerializer,
         required=False,
     )
-    related_materials = CreateOnlyRelatedListField(
-        create_serializer_class=RelatedMaterialSerializer,
-        write_only=True,
-        required=False,
-        source="_related_materials_deferred",
-    )
 
     class Meta:
         """Serializer for the AnnotationSet model."""
