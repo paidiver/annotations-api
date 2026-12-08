@@ -220,7 +220,9 @@ CREATE TABLE public.annotation_sets (
     quantification_type character varying(255)[],
     quantitative_or_qualitative character varying(32)[],
     image_set_names character varying(255)[] NOT NULL,
-    image_set_handles character varying(2048)[] NOT NULL
+    image_set_handles character varying(2048)[] NOT NULL,
+    target_environment text,
+    target_timescale text
 );
 
 

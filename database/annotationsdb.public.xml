@@ -128,6 +128,8 @@
          <column autoUpdated="false" defaultValue="null" digits="0" id="18" name="quantitative_or_qualitative" nullable="true" remarks="" size="32" type="_varchar" typeCode="2003"/>
          <column autoUpdated="false" defaultValue="null" digits="0" id="19" name="image_set_names" nullable="false" remarks="" size="255" type="_varchar" typeCode="2003"/>
          <column autoUpdated="false" defaultValue="null" digits="0" id="20" name="image_set_handles" nullable="false" remarks="" size="2048" type="_varchar" typeCode="2003"/>
+         <column autoUpdated="false" defaultValue="null" digits="0" id="21" name="target_environment" nullable="true" remarks="" size="2147483647" type="text" typeCode="12"/>
+         <column autoUpdated="false" defaultValue="null" digits="0" id="22" name="target_timescale" nullable="true" remarks="" size="2147483647" type="text" typeCode="12"/>
          <primaryKey column="id" sequenceNumberInPK="1"/>
          <index name="annotation_sets_pkey" unique="true">
             <column ascending="true" name="id"/>
