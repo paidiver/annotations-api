@@ -6,7 +6,7 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('api', '0012_replace_annotator_with_creator'),
+        ('api', '0015_annotation_image_filename_alter_annotation_image'),
     ]
 
     operations = [

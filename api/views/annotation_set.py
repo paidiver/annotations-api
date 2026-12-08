@@ -55,7 +55,7 @@ class AnnotationSetViewSet(viewsets.ModelViewSet):
 
     queryset = (
         AnnotationSet.objects.select_related("context", "project", "pi", "license")
-        .prefetch_related("creators", "related_materials")
+        .prefetch_related("creators", "related_materials", "image_sets")
         .order_by("id")
     )
     serializer_class = AnnotationSetSerializer
