@@ -177,7 +177,8 @@ class IngestAnnotationDataTests(TransactionTestCase):
         self.assertIsNone(annotation.creator)
 
     def test_resolves_image_by_filename(self) -> None:
-        """Resolve an image by filename when its UUID is omitted."""
+        """Resolve an image by filename within an image set referenced by name."""
+        references = {**self.references, "image_set_ids": [], "image_set_handles": []}
         annotation_data = make_annotation_data(
             self.annotation_id,
             None,
@@ -188,12 +189,14 @@ class IngestAnnotationDataTests(TransactionTestCase):
         ingest_annotation_data(
             self.annotation_set_id,
             self.annotation_set_data,
-            self.references,
+            references,
             [],
             [annotation_data],
         )
 
+        annotation_set = AnnotationSet.objects.get(pk=self.annotation_set_id)
         annotation = Annotation.objects.get(pk=self.annotation_id)
+        self.assertEqual(list(annotation_set.image_sets.all()), [self.image_set])
         self.assertEqual(annotation.image, self.image)
 
     def test_resolves_image_set_by_uuid_without_name(self) -> None:
@@ -232,9 +235,9 @@ class IngestAnnotationDataTests(TransactionTestCase):
         self.assertEqual(list(annotation_set.image_sets.all()), [self.image_set])
 
     def test_ingests_without_image_set_relation_using_image_filename(self) -> None:
-        """Keep the external filename even if a database image shares it."""
+        """Keep an unknown image-set name and external filename without linking them."""
         references = self.references.copy()
-        references["image_set_names"] = []
+        references["image_set_names"] = ["External image set"]
         references["image_set_ids"] = []
         references["image_set_handles"] = ["https://example.com/external-image-set"]
         annotation_data = make_annotation_data(
@@ -255,9 +258,9 @@ class IngestAnnotationDataTests(TransactionTestCase):
         annotation_set = AnnotationSet.objects.get(pk=self.annotation_set_id)
         annotation = Annotation.objects.get(pk=self.annotation_id)
         self.assertFalse(annotation_set.image_sets.exists())
-        self.assertEqual(annotation_set.image_set_names, [])
+        self.assertEqual(annotation_set.image_set_names, ["External image set"])
         self.assertEqual(annotation_set.image_set_handles, ["https://example.com/external-image-set"])
-        self.assertEqual(result["annotation_set"]["image_set_names"], [])
+        self.assertEqual(result["annotation_set"]["image_set_names"], ["External image set"])
         self.assertEqual(
             result["annotation_set"]["image_set_handles"],
             ["https://example.com/external-image-set"],
