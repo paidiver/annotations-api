@@ -301,9 +301,7 @@ class AnnotationSearchViewSet(GenericViewSet):
         info = self._build_info(filtered_queryset, aphia_ids_info) if include_name_info else None
 
         group_ids = (
-            filtered_queryset.order_by("annotation_set_id")
-            .values_list("annotation_set_id", flat=True)
-            .distinct()
+            filtered_queryset.order_by("annotation_set_id").values_list("annotation_set_id", flat=True).distinct()
         )
         page = self.paginate_queryset(group_ids)
         paginated = page is not None
@@ -413,27 +411,31 @@ class AnnotationSearchViewSet(GenericViewSet):
         Returns:
             QuerySet: A projected queryset with response fields.
         """
-        return filtered_queryset.values("id").values(
-            "creation_datetime",
-            "annotation_platform",
-            uuid=F("id"),
-            annotation_set_uuid=F("annotation_set__id"),
-            annotation_set_name=F("annotation_set__name"),
-            image_set_name=F("image__image_set__name"),
-            image_set_uuid=F("image__image_set__id"),
-            image_filename=Coalesce("image__filename", "image_filename"),
-            image_handle=F("image__handle"),
-            image_latitude=F("image__latitude"),
-            image_longitude=F("image__longitude"),
-            image_uuid=F("image__id"),
-            label_name=F("label__name"),
-            label_aphia_id=F("label__lowest_aphia_id"),
-            annotation_creation_datetime=F("creation_datetime"),
-            annotation_shape=F("shape"),
-            annotation_coordinates=F("coordinates"),
-            annotation_dimension_pixels=F("dimension_pixels"),
-            annotator_name=F("creator__name"),
-        ).order_by("annotation_set__name", "image__image_set__name", "id")
+        return (
+            filtered_queryset.values("id")
+            .values(
+                "creation_datetime",
+                "annotation_platform",
+                uuid=F("id"),
+                annotation_set_uuid=F("annotation_set__id"),
+                annotation_set_name=F("annotation_set__name"),
+                image_set_name=F("image__image_set__name"),
+                image_set_uuid=F("image__image_set__id"),
+                image_filename=Coalesce("image__filename", "image_filename"),
+                image_handle=F("image__handle"),
+                image_latitude=F("image__latitude"),
+                image_longitude=F("image__longitude"),
+                image_uuid=F("image__id"),
+                label_name=F("label__name"),
+                label_aphia_id=F("label__lowest_aphia_id"),
+                annotation_creation_datetime=F("creation_datetime"),
+                annotation_shape=F("shape"),
+                annotation_coordinates=F("coordinates"),
+                annotation_dimension_pixels=F("dimension_pixels"),
+                annotator_name=F("creator__name"),
+            )
+            .order_by("annotation_set__name", "image__image_set__name", "id")
+        )
 
     def _get_export_annotations_queryset(self, filtered_queryset: QuerySet) -> QuerySet:
         """Build annotation rows for the export-data endpoint.
@@ -444,22 +446,26 @@ class AnnotationSearchViewSet(GenericViewSet):
         Returns:
             QuerySet: A projected queryset with annotation export fields.
         """
-        return filtered_queryset.values("id").values(
-            "annotation_platform",
-            image_handle=F("image__handle"),
-            image_uuid=F("image__id"),
-            image_filename=Coalesce("image__filename", "image_filename"),
-            annotation_human_creator=F("creator__name"),
-            annotation_creation_datetime=F("creation_datetime"),
-            annotation_label_name=F("label__name"),
-            annotation_shape_name=F("shape"),
-            annotation_coordinates=F("coordinates"),
-            annotation_set_name=F("annotation_set__name"),
-        ).order_by(
-            "annotation_set__name",
-            "image__image_set__name",
-            "image__filename",
-            "id",
+        return (
+            filtered_queryset.values("id")
+            .values(
+                "annotation_platform",
+                image_handle=F("image__handle"),
+                image_uuid=F("image__id"),
+                image_filename=Coalesce("image__filename", "image_filename"),
+                annotation_human_creator=F("creator__name"),
+                annotation_creation_datetime=F("creation_datetime"),
+                annotation_label_name=F("label__name"),
+                annotation_shape_name=F("shape"),
+                annotation_coordinates=F("coordinates"),
+                annotation_set_name=F("annotation_set__name"),
+            )
+            .order_by(
+                "annotation_set__name",
+                "image__image_set__name",
+                "image__filename",
+                "id",
+            )
         )
 
     def _get_export_images_queryset(self, filtered_queryset: QuerySet) -> QuerySet:
@@ -875,17 +881,9 @@ class AnnotationSearchViewSet(GenericViewSet):
         """
         return {
             "n_annotations": queryset.count(),
-            "n_images": queryset.filter(image__isnull=False)
-            .values("image__id")
-            .distinct()
-            .count(),
+            "n_images": queryset.filter(image__isnull=False).values("image__id").distinct().count(),
             "n_annotation_sets": queryset.values("annotation_set__id").distinct().count(),
-            "n_image_sets": (
-                queryset.filter(image__isnull=False)
-                .values("image__image_set__id")
-                .distinct()
-                .count()
-            ),
+            "n_image_sets": (queryset.filter(image__isnull=False).values("image__image_set__id").distinct().count()),
         }
 
     def _build_info(self, queryset: QuerySet, aphia_ids_info: dict) -> dict:
