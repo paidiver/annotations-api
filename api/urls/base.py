@@ -1,6 +1,5 @@
 """API URL configuration module."""
 
-from django.conf import settings
 from django.urls import include, path
 
 from api.views.debug import DebugDatabaseDumpView
@@ -19,7 +18,5 @@ urlpatterns = [
     path("labels/", include(router_label.urls)),
     path("fields/", include(router_fields.urls)),
     path("debug/db-dump/", DebugDatabaseDumpView.as_view(), name="debug-db-dump"),
+    path("ingest/", include("api.urls.ingest"), name="ingest-ifdo-image-set"),
 ]
-
-if settings.ENABLE_ANNOTATION_INGEST:
-    urlpatterns.append(path("ingest/", include("api.urls.ingest"), name="ingest-ifdo-image-set"))

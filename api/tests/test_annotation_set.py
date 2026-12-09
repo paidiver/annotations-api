@@ -2,12 +2,30 @@
 
 import uuid
 
+from django.core.exceptions import ValidationError
+from django.test import SimpleTestCase
 from django.urls import reverse
 from rest_framework import status
 
-from api.models import AnnotationSet, Creator, Project
+from api.models import AnnotationSet, AnnotationSetModel, Creator, Project
 from api.models.image_set import ImageSet
 from api.tests.utils.auth_utils import AuthenticatedAPITestCase
+
+
+class AnnotationSetModelTests(SimpleTestCase):
+    """Tests for annotation-set model field validation."""
+
+    def test_training_image_set_requires_uuid_or_absolute_uri(self) -> None:
+        """Accept UUIDs and absolute URIs and reject relative paths."""
+        model = AnnotationSetModel()
+        field = model._meta.get_field("training_image_set")
+        for value in (str(uuid.uuid4()), "https://example.com/image-sets/1", "urn:example:image-set"):
+            with self.subTest(value=value):
+                self.assertEqual(field.clean(value, model), value)
+
+        with self.assertRaises(ValidationError) as error:
+            field.clean("image-sets/1", model)
+        self.assertEqual(error.exception.error_list[0].code, "invalid_uuid_or_uri")
 
 
 class AnnotationSetViewSetTests(AuthenticatedAPITestCase):

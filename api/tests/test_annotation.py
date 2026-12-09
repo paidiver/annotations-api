@@ -2,13 +2,59 @@
 
 import uuid
 
+from django.core.exceptions import ValidationError
+from django.test import SimpleTestCase
 from django.urls import reverse
 from rest_framework import status
 
 from api.models import Annotation, Creator, Label, LabelSet
-from api.models.annotation_set import AnnotationSet
+from api.models.annotation_set import AnnotationSet, AnnotationSetModel
 from api.models.image_set import ImageSet
 from api.tests.utils.auth_utils import AuthenticatedAPITestCase
+
+
+class AnnotationModelTests(SimpleTestCase):
+    """Tests for annotation model validation."""
+
+    def test_clean_requires_models_with_score_types_for_confidence(self) -> None:
+        """Both confidence fields require a model with a score type."""
+        annotation = Annotation(detection_confidence=0.0, classification_confidence=0.8)
+        for model, expected_message in (
+            (None, "required"),
+            (AnnotationSetModel(), "must define score_type"),
+        ):
+            with self.subTest(model=model), self.assertRaises(ValidationError) as error:
+                annotation.detection_model = model
+                annotation.classification_model = model
+                annotation.clean()
+            self.assertEqual(set(error.exception.message_dict), {"detection_model", "classification_model"})
+            for messages in error.exception.message_dict.values():
+                self.assertIn(expected_message, messages[0])
+
+        annotation.detection_model = AnnotationSetModel(score_type="probability")
+        annotation.classification_model = AnnotationSetModel(score_type="probability")
+        annotation.clean()
+
+    def test_mask_field_validates_coco_rle_structure(self) -> None:
+        """Reject malformed masks and accept both supported counts types."""
+        annotation = Annotation()
+        field = Annotation._meta.get_field("mask")
+        mask = {"encoding": "rle", "width": 2, "height": 3, "counts": [0, 6]}
+        for value in (None, mask, {**mask, "counts": "06"}):
+            with self.subTest(value=value):
+                self.assertEqual(field.clean(value, annotation), value)
+
+        for value in (
+            "mask",
+            {"encoding": "rle"},
+            {**mask, "encoding": ""},
+            {**mask, "width": True},
+            {**mask, "height": 0},
+            {**mask, "counts": 6},
+        ):
+            with self.subTest(value=value), self.assertRaises(ValidationError) as error:
+                field.clean(value, annotation)
+            self.assertEqual(error.exception.error_list[0].code, "invalid_mask")
 
 
 class AnnotationViewSetTests(AuthenticatedAPITestCase):
