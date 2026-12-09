@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import uuid
 
-from django.db.models import F, Q, QuerySet
+from django.db.models import CharField, F, Q, QuerySet, Value
 from django.db.models.functions import Coalesce
 from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import OpenApiParameter, extend_schema
@@ -14,7 +14,7 @@ from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.viewsets import GenericViewSet
 
-from api.models.annotation import AnnotationLabel
+from api.models.annotation import Annotation
 from api.models.annotation_set import AnnotationSet
 from api.models.base import DeploymentEnum, FaunaAttractionEnum, MarineZoneEnum
 from api.models.image_set import ImageSet
@@ -224,7 +224,7 @@ LIST_SEARCH_PARAMS = [*SEARCH_PARAMS, *PAGINATION_PARAMS, *EXPORT_PARAMS]
 class AnnotationSearchViewSet(GenericViewSet):
     """ViewSet for searching Annotations."""
 
-    queryset = AnnotationLabel.objects.none()
+    queryset = Annotation.objects.none()
 
     @extend_schema(
         parameters=LIST_SEARCH_PARAMS,
@@ -301,8 +301,8 @@ class AnnotationSearchViewSet(GenericViewSet):
         info = self._build_info(filtered_queryset, aphia_ids_info) if include_name_info else None
 
         group_ids = (
-            filtered_queryset.order_by("annotation__annotation_set_id")
-            .values_list("annotation__annotation_set_id", flat=True)
+            filtered_queryset.order_by("annotation_set_id")
+            .values_list("annotation_set_id", flat=True)
             .distinct()
         )
         page = self.paginate_queryset(group_ids)
@@ -310,7 +310,7 @@ class AnnotationSearchViewSet(GenericViewSet):
         if page is None:
             page = list(group_ids)
         grouped = {str(group_id): [] for group_id in page}
-        for row in queryset.filter(annotation__annotation_set_id__in=page):
+        for row in queryset.filter(annotation_set_id__in=page):
             grouped[str(row["annotation_set_uuid"])].append(row)
         groups = [{"annotation_set_uuid": group_id, "annotations": rows} for group_id, rows in grouped.items()]
         response = self.get_paginated_response(groups) if paginated else collection_response(groups)
@@ -384,7 +384,7 @@ class AnnotationSearchViewSet(GenericViewSet):
         )
 
     def _get_filtered_queryset(self, aphia_ids: list[int], request: Request) -> QuerySet:
-        """Get a filtered queryset of AnnotationLabel rows for the search request.
+        """Get a filtered queryset of Annotation rows for the search request.
 
         Args:
             aphia_ids (list[int]): List of AphiaIDs to filter the Annotations by.
@@ -392,10 +392,10 @@ class AnnotationSearchViewSet(GenericViewSet):
 
 
         Returns:
-            QuerySet: A filtered queryset of AnnotationLabel rows.
+            QuerySet: A filtered queryset of Annotation rows.
         """
         filters = self._calculate_filters(aphia_ids, request)
-        return AnnotationLabel.objects.filter(filters)
+        return Annotation.objects.filter(filters)
 
     def _apply_search_ordering(self, queryset: QuerySet, request: Request) -> QuerySet:
         """Order annotation rows by a validated field, with stable ties for pagination."""
@@ -408,57 +408,57 @@ class AnnotationSearchViewSet(GenericViewSet):
         """Build the projected queryset returned by search endpoints.
 
         Args:
-            filtered_queryset (QuerySet): A filtered queryset of AnnotationLabel rows.
+            filtered_queryset (QuerySet): A filtered queryset of Annotation rows.
 
         Returns:
             QuerySet: A projected queryset with response fields.
         """
-        return filtered_queryset.values(
+        return filtered_queryset.values("id").values(
             "creation_datetime",
+            "annotation_platform",
             uuid=F("id"),
-            annotation_set_uuid=F("annotation__annotation_set__id"),
-            annotation_set_name=F("annotation__annotation_set__name"),
-            image_set_name=F("annotation__image__image_set__name"),
-            image_set_uuid=F("annotation__image__image_set__id"),
-            image_filename=Coalesce("annotation__image__filename", "annotation__image_filename"),
-            image_handle=F("annotation__image__handle"),
-            image_latitude=F("annotation__image__latitude"),
-            image_longitude=F("annotation__image__longitude"),
-            image_uuid=F("annotation__image__id"),
+            annotation_set_uuid=F("annotation_set__id"),
+            annotation_set_name=F("annotation_set__name"),
+            image_set_name=F("image__image_set__name"),
+            image_set_uuid=F("image__image_set__id"),
+            image_filename=Coalesce("image__filename", "image_filename"),
+            image_handle=F("image__handle"),
+            image_latitude=F("image__latitude"),
+            image_longitude=F("image__longitude"),
+            image_uuid=F("image__id"),
             label_name=F("label__name"),
             label_aphia_id=F("label__lowest_aphia_id"),
-            annotation_platform=F("annotation__annotation_platform"),
             annotation_creation_datetime=F("creation_datetime"),
-            annotation_shape=F("annotation__shape"),
-            annotation_coordinates=F("annotation__coordinates"),
-            annotation_dimension_pixels=F("annotation__dimension_pixels"),
-            annotator_name=F("annotator__name"),
-        ).order_by("annotation__annotation_set__name", "annotation__image__image_set__name", "id")
+            annotation_shape=F("shape"),
+            annotation_coordinates=F("coordinates"),
+            annotation_dimension_pixels=F("dimension_pixels"),
+            annotator_name=F("creator__name"),
+        ).order_by("annotation_set__name", "image__image_set__name", "id")
 
     def _get_export_annotations_queryset(self, filtered_queryset: QuerySet) -> QuerySet:
         """Build annotation rows for the export-data endpoint.
 
         Args:
-            filtered_queryset (QuerySet): A filtered queryset of AnnotationLabel rows.
+            filtered_queryset (QuerySet): A filtered queryset of Annotation rows.
 
         Returns:
             QuerySet: A projected queryset with annotation export fields.
         """
-        return filtered_queryset.values(
-            image_handle=F("annotation__image__handle"),
-            image_uuid=F("annotation__image__id"),
-            annotation_platform=F("annotation__annotation_platform"),
-            image_filename=Coalesce("annotation__image__filename", "annotation__image_filename"),
-            annotation_human_creator=F("annotator__name"),
+        return filtered_queryset.values("id").values(
+            "annotation_platform",
+            image_handle=F("image__handle"),
+            image_uuid=F("image__id"),
+            image_filename=Coalesce("image__filename", "image_filename"),
+            annotation_human_creator=F("creator__name"),
             annotation_creation_datetime=F("creation_datetime"),
             annotation_label_name=F("label__name"),
-            annotation_shape_name=F("annotation__shape"),
-            annotation_coordinates=F("annotation__coordinates"),
-            annotation_set_name=F("annotation__annotation_set__name"),
+            annotation_shape_name=F("shape"),
+            annotation_coordinates=F("coordinates"),
+            annotation_set_name=F("annotation_set__name"),
         ).order_by(
-            "annotation__annotation_set__name",
-            "annotation__image__image_set__name",
-            "annotation__image__filename",
+            "annotation_set__name",
+            "image__image_set__name",
+            "image__filename",
             "id",
         )
 
@@ -466,25 +466,26 @@ class AnnotationSearchViewSet(GenericViewSet):
         """Build image rows for the export-data endpoint.
 
         Args:
-            filtered_queryset (QuerySet): A filtered queryset of AnnotationLabel rows.
+            filtered_queryset (QuerySet): A filtered queryset of Annotation rows.
 
         Returns:
             QuerySet: A projected queryset with unique image export fields.
         """
         return (
-            filtered_queryset.filter(annotation__image__isnull=False)
+            filtered_queryset.filter(image__isnull=False)
+            .values("id")
             .values(
-                image_filename=F("annotation__image__filename"),
-                image_datetime=F("annotation__image__date_time"),
-                image_longitude=F("annotation__image__longitude"),
-                image_latitude=F("annotation__image__latitude"),
-                image_depth=F("annotation__image__altitude_meters"),
-                image_uuid=F("annotation__image__id"),
-                image_hash_sha256=F("annotation__image__sha256_hash"),
-                image_area_square_meter=F("annotation__image__area_square_meters"),
-                image_meters_above_ground=F("annotation__image__meters_above_ground"),
-                image_acquisition_settings=F("annotation__image__acquisition_settings"),
-                image_set_name=F("annotation__image__image_set__name"),
+                image_filename=F("image__filename"),
+                image_datetime=F("image__date_time"),
+                image_longitude=F("image__longitude"),
+                image_latitude=F("image__latitude"),
+                image_depth=F("image__altitude_meters"),
+                image_uuid=F("image__id"),
+                image_hash_sha256=F("image__sha256_hash"),
+                image_area_square_meter=F("image__area_square_meters"),
+                image_meters_above_ground=F("image__meters_above_ground"),
+                image_acquisition_settings=F("image__acquisition_settings"),
+                image_set_name=F("image__image_set__name"),
             )
             .distinct()
             .order_by("image_filename", "image_uuid")
@@ -494,34 +495,34 @@ class AnnotationSearchViewSet(GenericViewSet):
         """Build annotation set rows for the export-data endpoint.
 
         Args:
-            filtered_queryset (QuerySet): A filtered queryset of AnnotationLabel rows.
+            filtered_queryset (QuerySet): A filtered queryset of Annotation rows.
 
         Returns:
             QuerySet: A projected queryset with unique annotation set export fields.
         """
         return (
             filtered_queryset.values(
-                annotation_set_name=F("annotation__annotation_set__name"),
-                annotation_project_name=F("annotation__annotation_set__project__name"),
-                annotation_project_uri=F("annotation__annotation_set__project__uri"),
-                annotation_context_name=F("annotation__annotation_set__context__name"),
-                annotation_context_uri=F("annotation__annotation_set__context__uri"),
-                annotation_abstract=F("annotation__annotation_set__abstract"),
-                annotation_objective=F("annotation__annotation_set__objective"),
-                annotation_target_environment=F("annotation__annotation_set__target_environment"),
-                annotation_target_timescale=F("annotation__annotation_set__target_timescale"),
-                annotation_curation_protocol=F("annotation__annotation_set__curation_protocol"),
-                annotation_pi_name=F("annotation__annotation_set__pi__name"),
-                annotation_pi_uri=F("annotation__annotation_set__pi__uri"),
-                annotation_license_name=F("annotation__annotation_set__license__name"),
-                annotation_license_uri=F("annotation__annotation_set__license__uri"),
-                annotation_copyright=F("annotation__annotation_set__copyright"),
-                annotation_set_uuid=F("annotation__annotation_set__id"),
-                annotation_set_handle=F("annotation__annotation_set__handle"),
-                annotation_set_version=F("annotation__annotation_set__version"),
-                annotation_image_set_name=F("annotation__image__image_set__name"),
-                annotation_image_set_uuid=F("annotation__image__image_set__id"),
-                annotation_image_set_handle=F("annotation__image__image_set__handle"),
+                annotation_set_name=F("annotation_set__name"),
+                annotation_project_name=F("annotation_set__project__name"),
+                annotation_project_uri=F("annotation_set__project__uri"),
+                annotation_context_name=F("annotation_set__context__name"),
+                annotation_context_uri=F("annotation_set__context__uri"),
+                annotation_abstract=F("annotation_set__abstract"),
+                annotation_objective=F("annotation_set__objective"),
+                annotation_target_environment=F("annotation_set__target_environment"),
+                annotation_target_timescale=F("annotation_set__target_timescale"),
+                annotation_curation_protocol=Value(None, output_field=CharField()),
+                annotation_pi_name=F("annotation_set__pi__name"),
+                annotation_pi_uri=F("annotation_set__pi__uri"),
+                annotation_license_name=F("annotation_set__license__name"),
+                annotation_license_uri=F("annotation_set__license__uri"),
+                annotation_copyright=F("annotation_set__copyright"),
+                annotation_set_uuid=F("annotation_set__id"),
+                annotation_set_handle=F("annotation_set__handle"),
+                annotation_set_version=Value(None, output_field=CharField()),
+                annotation_image_set_name=F("image__image_set__name"),
+                annotation_image_set_uuid=F("image__image_set__id"),
+                annotation_image_set_handle=F("image__image_set__handle"),
             )
             .distinct()
             .order_by("annotation_set_name", "annotation_set_uuid")
@@ -531,56 +532,56 @@ class AnnotationSearchViewSet(GenericViewSet):
         """Build image set rows for the export-data endpoint.
 
         Args:
-            filtered_queryset (QuerySet): A filtered queryset of AnnotationLabel rows.
+            filtered_queryset (QuerySet): A filtered queryset of Annotation rows.
 
         Returns:
             QuerySet: A projected queryset with unique image set export fields.
         """
         return (
-            filtered_queryset.filter(annotation__image__isnull=False)
+            filtered_queryset.filter(image__isnull=False)
             .values(
-                image_set_name=F("annotation__image__image_set__name"),
-                image_project_name=F("annotation__image__image_set__project__name"),
-                image_project_uri=F("annotation__image__image_set__project__uri"),
-                image_context_name=F("annotation__image__image_set__context__name"),
-                image_context_uri=F("annotation__image__image_set__context__uri"),
-                image_abstract=F("annotation__image__image_set__abstract"),
-                image_event_name=F("annotation__image__image_set__event__name"),
-                image_event_uri=F("annotation__image__image_set__event__uri"),
-                image_platform_name=F("annotation__image__image_set__platform__name"),
-                image_platform_uri=F("annotation__image__image_set__platform__uri"),
-                image_sensor_name=F("annotation__image__image_set__sensor__name"),
-                image_sensor_uri=F("annotation__image__image_set__sensor__uri"),
-                image_set_uuid=F("annotation__image__image_set__id"),
-                image_set_handle=F("annotation__image__image_set__handle"),
-                image_pi_name=F("annotation__image__image_set__pi__name"),
-                image_pi_uri=F("annotation__image__image_set__pi__uri"),
-                image_license_name=F("annotation__image__image_set__license__name"),
-                image_license_uri=F("annotation__image__image_set__license__uri"),
-                image_copyright=F("annotation__image__image_set__copyright"),
-                image_acquisition=F("annotation__image__image_set__acquisition"),
-                image_quality=F("annotation__image__image_set__quality"),
-                image_deployment=F("annotation__image__image_set__deployment"),
-                image_navigation=F("annotation__image__image_set__navigation"),
-                image_scale_reference=F("annotation__image__image_set__scale_reference"),
-                image_illumination=F("annotation__image__image_set__illumination"),
-                image_resolution=F("annotation__image__image_set__pixel_magnitude"),
-                image_marine_zone=F("annotation__image__image_set__marine_zone"),
-                image_spectral_resolution=F("annotation__image__image_set__spectral_resolution"),
-                image_capture_mode=F("annotation__image__image_set__capture_mode"),
-                image_spatial_constraints=F("annotation__image__image_set__spatial_constraints"),
-                image_temporal_constraints=F("annotation__image__image_set__temporal_constraints"),
-                image_target_environment=F("annotation__image__image_set__target_environment"),
-                image_objective=F("annotation__image__image_set__objective"),
-                image_time_synchronisation=F("annotation__image__image_set__time_synchronisation"),
-                image_item_identification_scheme=F("annotation__image__image_set__item_identification_scheme"),
-                image_curation_protocol=F("annotation__image__image_set__curation_protocol"),
-                image_acquisition_settings=F("annotation__image__image_set__acquisition_settings"),
-                image_set_start_datetime=F("annotation__image__image_set__date_time"),
-                image_set_lat_min=F("annotation__image__image_set__min_latitude_degrees"),
-                image_set_lat_max=F("annotation__image__image_set__max_latitude_degrees"),
-                image_set_long_min=F("annotation__image__image_set__min_longitude_degrees"),
-                image_set_long_max=F("annotation__image__image_set__max_longitude_degrees"),
+                image_set_name=F("image__image_set__name"),
+                image_project_name=F("image__image_set__project__name"),
+                image_project_uri=F("image__image_set__project__uri"),
+                image_context_name=F("image__image_set__context__name"),
+                image_context_uri=F("image__image_set__context__uri"),
+                image_abstract=F("image__image_set__abstract"),
+                image_event_name=F("image__image_set__event__name"),
+                image_event_uri=F("image__image_set__event__uri"),
+                image_platform_name=F("image__image_set__platform__name"),
+                image_platform_uri=F("image__image_set__platform__uri"),
+                image_sensor_name=F("image__image_set__sensor__name"),
+                image_sensor_uri=F("image__image_set__sensor__uri"),
+                image_set_uuid=F("image__image_set__id"),
+                image_set_handle=F("image__image_set__handle"),
+                image_pi_name=F("image__image_set__pi__name"),
+                image_pi_uri=F("image__image_set__pi__uri"),
+                image_license_name=F("image__image_set__license__name"),
+                image_license_uri=F("image__image_set__license__uri"),
+                image_copyright=F("image__image_set__copyright"),
+                image_acquisition=F("image__image_set__acquisition"),
+                image_quality=F("image__image_set__quality"),
+                image_deployment=F("image__image_set__deployment"),
+                image_navigation=F("image__image_set__navigation"),
+                image_scale_reference=F("image__image_set__scale_reference"),
+                image_illumination=F("image__image_set__illumination"),
+                image_resolution=F("image__image_set__pixel_magnitude"),
+                image_marine_zone=F("image__image_set__marine_zone"),
+                image_spectral_resolution=F("image__image_set__spectral_resolution"),
+                image_capture_mode=F("image__image_set__capture_mode"),
+                image_spatial_constraints=F("image__image_set__spatial_constraints"),
+                image_temporal_constraints=F("image__image_set__temporal_constraints"),
+                image_target_environment=F("image__image_set__target_environment"),
+                image_objective=F("image__image_set__objective"),
+                image_time_synchronisation=F("image__image_set__time_synchronisation"),
+                image_item_identification_scheme=F("image__image_set__item_identification_scheme"),
+                image_curation_protocol=F("image__image_set__curation_protocol"),
+                image_acquisition_settings=F("image__image_set__acquisition_settings"),
+                image_set_start_datetime=F("image__image_set__date_time"),
+                image_set_lat_min=F("image__image_set__min_latitude_degrees"),
+                image_set_lat_max=F("image__image_set__max_latitude_degrees"),
+                image_set_long_min=F("image__image_set__min_longitude_degrees"),
+                image_set_long_max=F("image__image_set__max_longitude_degrees"),
             )
             .distinct()
             .order_by("image_set_name", "image_set_uuid")
@@ -655,9 +656,9 @@ class AnnotationSearchViewSet(GenericViewSet):
                 filters &= Q(label__name__icontains=name_part)
 
         map_fields = {
-            "image_set_name": "annotation__image__image_set__name",
-            "project": "annotation__image__image_set__project__name",
-            "platform": "annotation__image__image_set__platform__name",
+            "image_set_name": "image__image_set__name",
+            "project": "image__image_set__project__name",
+            "platform": "image__image_set__platform__name",
         }
         for param_name, db_field in map_fields.items():
             value = request.query_params.get(param_name)
@@ -672,11 +673,11 @@ class AnnotationSearchViewSet(GenericViewSet):
 
         exclude_annotation_sets = self._get_uuid_list_query_param(request, "exclude_annotation_set[]")
         if exclude_annotation_sets:
-            filters &= ~Q(annotation__annotation_set__id__in=exclude_annotation_sets)
+            filters &= ~Q(annotation_set__id__in=exclude_annotation_sets)
 
         exclude_image_sets = self._get_uuid_list_query_param(request, "exclude_image_set[]")
         if exclude_image_sets:
-            filters &= ~Q(annotation__image__image_set__id__in=exclude_image_sets)
+            filters &= ~Q(image__image_set__id__in=exclude_image_sets)
 
         filters = self._calculate_fields_filters(filters=filters, request=request)
         return filters
@@ -692,9 +693,9 @@ class AnnotationSearchViewSet(GenericViewSet):
             Q: A Django Q object representing the updated filters to apply to the Annotation queryset.
         """
         map_fields = {
-            "deployment": "annotation__image__image_set__deployment",
-            "fauna_attraction": "annotation__image__image_set__fauna_attraction",
-            "marine_zone": "annotation__image__image_set__marine_zone",
+            "deployment": "image__image_set__deployment",
+            "fauna_attraction": "image__image_set__fauna_attraction",
+            "marine_zone": "image__image_set__marine_zone",
         }
         for field_name, db_field in map_fields.items():
             value = request.query_params.get(field_name)
@@ -703,10 +704,10 @@ class AnnotationSearchViewSet(GenericViewSet):
                 filters &= Q(**{f"{db_field}": value})
 
         map_location_fields = {
-            "min_lat": "annotation__image__latitude__gte",
-            "max_lat": "annotation__image__latitude__lte",
-            "min_lon": "annotation__image__longitude__gte",
-            "max_lon": "annotation__image__longitude__lte",
+            "min_lat": "image__latitude__gte",
+            "max_lat": "image__latitude__lte",
+            "min_lon": "image__longitude__gte",
+            "max_lon": "image__longitude__lte",
         }
         for param_name, db_field in map_location_fields.items():
             value = self._get_float_query_param(request, param_name)
@@ -874,14 +875,14 @@ class AnnotationSearchViewSet(GenericViewSet):
         """
         return {
             "n_annotations": queryset.count(),
-            "n_images": queryset.filter(annotation__image__isnull=False)
-            .values("annotation__image__id")
+            "n_images": queryset.filter(image__isnull=False)
+            .values("image__id")
             .distinct()
             .count(),
-            "n_annotation_sets": queryset.values("annotation__annotation_set__id").distinct().count(),
+            "n_annotation_sets": queryset.values("annotation_set__id").distinct().count(),
             "n_image_sets": (
-                queryset.filter(annotation__image__isnull=False)
-                .values("annotation__image__image_set__id")
+                queryset.filter(image__isnull=False)
+                .values("image__image_set__id")
                 .distinct()
                 .count()
             ),
@@ -898,18 +899,18 @@ class AnnotationSearchViewSet(GenericViewSet):
             dict: A dictionary containing unique image set, annotation set and Aphia ID info.
         """
         image_sets = list(
-            queryset.filter(annotation__image__isnull=False)
+            queryset.filter(image__isnull=False)
             .values(
-                uuid=F("annotation__image__image_set__id"),
-                name=F("annotation__image__image_set__name"),
+                uuid=F("image__image_set__id"),
+                name=F("image__image_set__name"),
             )
             .distinct()
             .order_by("name", "uuid")
         )
         annotation_sets = list(
             queryset.values(
-                uuid=F("annotation__annotation_set__id"),
-                name=F("annotation__annotation_set__name"),
+                uuid=F("annotation_set__id"),
+                name=F("annotation_set__name"),
             )
             .distinct()
             .order_by("name", "uuid")
