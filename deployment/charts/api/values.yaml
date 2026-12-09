@@ -20,7 +20,8 @@ api:
   componentName: "annotations-api"
   image:
     repository: ghcr.io/paidiver/annotations-api
-    tag: latest
+    # Set to a published release tag when deploying.
+    tag: ""
     pullPolicy: Always
     imagePullSecret: ""
   port: 8000
@@ -68,12 +69,6 @@ migrateJob:
   runOnInstall: true
   runOnUpgrade: true
   backoffLimit: 3
-  image:
-    repository: ghcr.io/paidiver/annotations-api
-    tag: latest
-    pullPolicy: Always
-    imagePullSecret: ""
-
 db:
   host: "postgres-postgresql-annotations-api"
   port: "5432"
