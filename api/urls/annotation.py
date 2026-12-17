@@ -1,6 +1,5 @@
 """URL configuration for the Annotations API endpoints."""
 
-from django.conf import settings
 from rest_framework.routers import DefaultRouter
 
 from api.views import (
@@ -8,6 +7,7 @@ from api.views import (
     AnnotationSetViewSet,
     AnnotationViewSet,
 )
+from api.views.search import AnnotationSearchViewSet
 
 router_annotation = DefaultRouter()
 
@@ -30,11 +30,8 @@ router_annotation.register(
     basename="annotation_model",
 )
 
-if settings.ENABLE_ANNOTATION_SEARCH:
-    from api.views.search import AnnotationSearchViewSet
-
-    router_annotation.register(
-        r"search",
-        AnnotationSearchViewSet,
-        basename="search",
-    )
+router_annotation.register(
+    r"search",
+    AnnotationSearchViewSet,
+    basename="search",
+)

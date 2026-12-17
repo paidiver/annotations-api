@@ -1,12 +1,5 @@
 """Tests for AnnotationSearchViewSet."""
 
-from unittest import SkipTest
-
-from django.conf import settings
-
-if not settings.ENABLE_ANNOTATION_SEARCH:
-    raise SkipTest("Legacy annotation search is disabled")
-
 from unittest.mock import Mock, PropertyMock, patch
 
 import requests
@@ -16,8 +9,7 @@ from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.test import APIRequestFactory, APITestCase
 
-from api.models import Annotation, AnnotationLabel, Image, Label
-from api.models.annotation import Annotator
+from api.models import Annotation, Creator, Image, Label, LabelSet
 from api.models.annotation_set import AnnotationSet
 from api.models.fields import Platform, Project
 from api.models.image_set import ImageSet
@@ -54,7 +46,7 @@ class AnnotationSearchViewSetTests(APITestCase):
         self.annotation_set_1.image_sets.set([self.image_set_1])
         self.annotation_set_2.image_sets.set([self.image_set_2])
 
-        self.annotator = Annotator.objects.create(name="Test Annotator")
+        self.creator = Creator.objects.create(name="Test Annotator")
 
         self.image_1 = Image.objects.create(
             image_set=self.image_set_1,
@@ -69,8 +61,30 @@ class AnnotationSearchViewSetTests(APITestCase):
             longitude=40.0,
         )
 
+        label_set_1 = LabelSet.objects.create(name="Search labels 1")
+        label_set_2 = LabelSet.objects.create(name="Search labels 2")
+        self.annotation_set_1.label_sets.add(label_set_1)
+        self.annotation_set_2.label_sets.add(label_set_2)
+        self.label_1 = Label.objects.create(
+            label_set=label_set_1,
+            name="Cod",
+            parent_label_name="Fish",
+            lowest_taxonomic_name="Gadus morhua",
+            lowest_aphia_id=1001,
+        )
+        self.label_2 = Label.objects.create(
+            label_set=label_set_2,
+            name="Crab",
+            parent_label_name="Crustacean",
+            lowest_taxonomic_name="Cancer pagurus",
+            lowest_aphia_id=2002,
+        )
+
         self.annotation_1 = Annotation.objects.create(
             image=self.image_1,
+            label=self.label_1,
+            creator=self.creator,
+            creation_datetime="2024-01-01T00:00:00Z",
             annotation_set=self.annotation_set_1,
             annotation_platform="platform-a",
             shape="polygon",
@@ -79,39 +93,14 @@ class AnnotationSearchViewSetTests(APITestCase):
         )
         self.annotation_2 = Annotation.objects.create(
             image=self.image_2,
+            label=self.label_2,
+            creator=self.creator,
+            creation_datetime="2024-01-01T00:00:00Z",
             annotation_set=self.annotation_set_2,
             annotation_platform="platform-b",
             shape="rectangle",
             coordinates=[[10, 10], [20, 20]],
             dimension_pixels=456,
-        )
-
-        self.label_1 = Label.objects.create(
-            annotation_set=self.annotation_set_1,
-            name="Cod",
-            parent_label_name="Fish",
-            lowest_taxonomic_name="Gadus morhua",
-            lowest_aphia_id=1001,
-        )
-        self.label_2 = Label.objects.create(
-            annotation_set=self.annotation_set_2,
-            name="Crab",
-            parent_label_name="Crustacean",
-            lowest_taxonomic_name="Cancer pagurus",
-            lowest_aphia_id=2002,
-        )
-
-        self.annotation_label_1 = AnnotationLabel.objects.create(
-            annotation=self.annotation_1,
-            label=self.label_1,
-            annotator=self.annotator,
-            creation_datetime="2024-01-01T00:00:00Z",
-        )
-        self.annotation_label_2 = AnnotationLabel.objects.create(
-            annotation=self.annotation_2,
-            label=self.label_2,
-            annotator=self.annotator,
-            creation_datetime="2024-01-01T00:00:00Z",
         )
 
         self.list_url = reverse("search-list")
@@ -123,7 +112,7 @@ class AnnotationSearchViewSetTests(APITestCase):
         mocked_info.return_value = {1001: {}, 2002: {}}
         Label.objects.filter(pk=self.label_1.pk).update(name="Zebra", lowest_aphia_id=2002)
         Label.objects.filter(pk=self.label_2.pk).update(name="Alpha", lowest_aphia_id=1001)
-        AnnotationLabel.objects.filter(pk=self.annotation_label_1.pk).update(creation_datetime="2025-01-01T00:00:00Z")
+        Annotation.objects.filter(pk=self.annotation_1.pk).update(creation_datetime="2025-01-01T00:00:00Z")
         for url in (self.list_url,):
             for order_by in ("label_name", "label_aphia_id", "annotation_creation_datetime"):
                 with self.subTest(url=url, order_by=order_by):
@@ -134,7 +123,7 @@ class AnnotationSearchViewSetTests(APITestCase):
                     self.assertEqual(second.status_code, status.HTTP_200_OK)
                     self.assertEqual(first.data["count"], 2)
                     self.assertIn(f"order_by={order_by}", first.data["next"])
-                    for response, expected in ((first, self.annotation_label_2), (second, self.annotation_label_1)):
+                    for response, expected in ((first, self.annotation_2), (second, self.annotation_1)):
                         rows = response.data["results"]
                         if isinstance(rows, dict):
                             rows = [row for group in rows.values() for row in group]
@@ -148,7 +137,7 @@ class AnnotationSearchViewSetTests(APITestCase):
         params = {"aphia_ids[]": [1001, 2002], "disable_pagination": "true", "add_summary": "true"}
         ordered = self.client.get(self.list_url, {**params, "order_by": "label_name"})
         default = self.client.get(self.list_url, params)
-        ids = [str(self.annotation_label_1.pk), str(self.annotation_label_2.pk)]
+        ids = [str(self.annotation_1.pk), str(self.annotation_2.pk)]
         self.assertEqual([str(row["uuid"]) for row in ordered.data["results"]], sorted(ids))
         self.assertEqual([str(row["uuid"]) for row in default.data["results"]], ids)
         self.assertEqual(ordered.data["meta"]["summary"], default.data["meta"]["summary"])
@@ -182,7 +171,7 @@ class AnnotationSearchViewSetTests(APITestCase):
         mocked_info.return_value = {1001: {}, 2002: {}}
         Label.objects.filter(pk=self.label_1.pk).update(name="Zebra", lowest_aphia_id=2002)
         Label.objects.filter(pk=self.label_2.pk).update(name="Alpha", lowest_aphia_id=1001)
-        AnnotationLabel.objects.filter(pk=self.annotation_label_1.pk).update(creation_datetime="2025-01-01T00:00:00Z")
+        Annotation.objects.filter(pk=self.annotation_1.pk).update(creation_datetime="2025-01-01T00:00:00Z")
         for order_by in ("label_name", "label_aphia_id", "annotation_creation_datetime"):
             with self.subTest(order_by=order_by):
                 response = self.client.get(
@@ -222,7 +211,7 @@ class AnnotationSearchViewSetTests(APITestCase):
         self.assertEqual(len(results), 1)
 
         row = results[0]
-        self.assertEqual(str(row["uuid"]), str(self.annotation_label_1.id))
+        self.assertEqual(str(row["uuid"]), str(self.annotation_1.id))
         self.assertEqual(row["image_filename"], "image_1.jpg")
         self.assertEqual(str(row["image_uuid"]), str(self.image_1.id))
         self.assertEqual(row["label_name"], "Cod")
@@ -446,7 +435,7 @@ class AnnotationSearchViewSetTests(APITestCase):
         self.assertEqual(len(grouped[str(self.annotation_set_1.id)]), 1)
 
         row = grouped[str(self.annotation_set_1.id)][0]
-        self.assertEqual(str(row["uuid"]), str(self.annotation_label_1.id))
+        self.assertEqual(str(row["uuid"]), str(self.annotation_1.id))
         self.assertEqual(row["annotation_set_name"], "Annotation Set 1")
         self.assertEqual(row["image_set_name"], "Image Set 1")
         self.assertEqual(str(row["image_set_uuid"]), str(self.image_set_1.id))
@@ -1071,13 +1060,13 @@ class AnnotationSearchViewSetTests(APITestCase):
     @patch("api.views.search._get_aphia_ids_info", return_value={1001: {}, 2002: {}})
     def test_group_pages_contain_complete_sets(self, mocked_info: Mock) -> None:
         """Page size counts complete groups even when a group has many rows."""
-        extra_annotation = Annotation.objects.create(
-            image=self.image_1, annotation_set=self.annotation_set_1, shape="point", coordinates=[[1, 2]]
-        )
-        extra = AnnotationLabel.objects.create(
-            annotation=extra_annotation,
+        extra = Annotation.objects.create(
+            image=self.image_1,
+            annotation_set=self.annotation_set_1,
+            shape="single-pixel",
+            coordinates=[[1, 2]],
             label=self.label_1,
-            annotator=self.annotator,
+            creator=self.creator,
             creation_datetime="2025-01-01T00:00:00Z",
         )
         params = {"aphia_ids[]": [1001, 2002], "page_size": 1, "order_by": "annotation_creation_datetime"}
@@ -1088,7 +1077,7 @@ class AnnotationSearchViewSetTests(APITestCase):
         groups = first.data["results"] + second.data["results"]
         self.assertEqual(len({group["annotation_set_uuid"] for group in groups}), 2)
         group = next(group for group in groups if group["annotation_set_uuid"] == str(self.annotation_set_1.id))
-        self.assertEqual([row["uuid"] for row in group["annotations"]], [self.annotation_label_1.id, extra.id])
+        self.assertEqual([row["uuid"] for row in group["annotations"]], [self.annotation_1.id, extra.id])
 
     @patch("api.views.search._get_aphia_ids_info", return_value={1001: {}})
     def test_disabling_pagination_preserves_envelope(self, mocked_info: Mock) -> None:
