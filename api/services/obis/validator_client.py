@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import json
 import zipfile
 from typing import Any
 
@@ -42,6 +43,58 @@ def validate_obis_archive(archive: bytes) -> dict[str, Any]:
     if not isinstance(result, dict):
         raise requests.RequestException("The OBIS validator returned an invalid report.")
     return result
+
+
+def add_independent_validation(archive: bytes) -> bytes:
+    """Run independent OBIS checks and embed their outcome in a generated ZIP.
+
+    If the validator service is unavailable, preserve the generated archive and
+    report the unavailable status instead of failing export creation.
+
+    Args:
+        archive: A locally validated generated Darwin Core Archive.
+
+    Returns:
+        A ZIP archive whose validation report includes independent check status.
+    """
+    try:
+        validation = validate_obis_archive(archive)
+    except InvalidObisArchive as exc:
+        independent = {
+            "status": "not_run",
+            "checks_passed": None,
+            "warning": f"Independent OBIS checks did not run: {exc}",
+            "report": None,
+        }
+    except requests.RequestException as exc:
+        independent = {
+            "status": "unavailable",
+            "checks_passed": None,
+            "warning": f"Independent OBIS checks could not run: {exc}",
+            "report": None,
+        }
+    else:
+        independent = {
+            "status": "completed",
+            "checks_passed": bool(validation.get("checks_passed", False)),
+            "warning": None,
+            "report": validation,
+        }
+
+    source_buffer = io.BytesIO(archive)
+    output_buffer = io.BytesIO()
+    with (
+        zipfile.ZipFile(source_buffer, "r") as source,
+        zipfile.ZipFile(output_buffer, "w", compression=zipfile.ZIP_DEFLATED) as output,
+    ):
+        for item in source.infolist():
+            content = source.read(item.filename)
+            if item.filename == "validation-report.json":
+                report = json.loads(content)
+                report["independent_validation"] = independent
+                content = json.dumps(report, ensure_ascii=False, indent=2, allow_nan=False).encode("utf-8")
+            output.writestr(item, content)
+    return output_buffer.getvalue()
 
 
 def _validate_zip_upload(archive: bytes) -> None:

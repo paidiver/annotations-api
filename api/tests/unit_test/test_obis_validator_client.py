@@ -33,11 +33,11 @@ class ObisValidatorClientTests(SimpleTestCase):
     def test_complete_archive_is_forwarded_as_raw_zip(self, mocked_post: Mock) -> None:
         """A complete archive is sent as a bounded raw ZIP request."""
         response = mocked_post.return_value
-        response.json.return_value = {"valid": True}
+        response.json.return_value = {"checks_passed": True}
 
         report = validate_obis_archive(_archive_bytes())
 
-        self.assertEqual(report, {"valid": True})
+        self.assertEqual(report, {"checks_passed": True})
         response.raise_for_status.assert_called_once_with()
         self.assertEqual(mocked_post.call_args.args[0], "http://validator:8080/validate")
         self.assertEqual(mocked_post.call_args.kwargs["headers"], {"Content-Type": "application/zip"})

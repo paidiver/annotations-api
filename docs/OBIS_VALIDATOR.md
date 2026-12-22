@@ -5,11 +5,11 @@ The OBIS validator is a small internal Python and R microservice in
 [`iobis/obistools`](https://github.com/iobis/obistools) project against a
 complete Darwin Core Archive produced by the Annotations API.
 
-The service is used only by
-`POST /api/annotations/search/export/obis/validate/`. Clients upload an archive
-to that authenticated API endpoint; the Django API performs initial ZIP safety
-checks and forwards the raw archive to the validator. The validator is not
-published through the application Ingress.
+The service is used after local validation during OBIS export generation and
+by `POST /api/obis-validation/`. Clients can upload an archive to that API
+endpoint; the Django API performs initial ZIP safety checks and forwards the
+raw archive to the validator. The validator is not published through the
+application Ingress.
 
 ## Endpoints
 
@@ -37,7 +37,11 @@ size exceeds the configured limit. R execution also has a timeout.
 | `VALIDATOR_TIMEOUT_SECONDS` | `120` | Maximum R validation duration |
 
 The Django client has corresponding `OBIS_VALIDATOR_*` settings. Keep both
-sides aligned when overriding size or timeout limits.
+sides aligned when overriding size or timeout limits. During export creation,
+the API attempts these independent checks after its local checks pass. A
+validator outage does not block the download; the archive's
+`validation-report.json` records `independent_validation.status: unavailable`
+and a warning.
 
 ## Development workflow
 

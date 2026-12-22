@@ -26,7 +26,7 @@ class ObisArchiveTests(SimpleTestCase):
         tables = _valid_tables()
         archive_bytes, report = build_obis_archive(tables)
 
-        self.assertTrue(report["valid"])
+        self.assertTrue(report["archive_valid"])
         self.assertEqual(report["summary"]["event_count"], 2)
         self.assertEqual(report["summary"]["occurrence_count"], 1)
         self.assertEqual(report["summary"]["extendedmeasurementorfact_count"], 1)
@@ -96,7 +96,7 @@ class ObisArchiveTests(SimpleTestCase):
 
         report = validate_obis_tables(tables)
 
-        self.assertFalse(report["valid"])
+        self.assertFalse(report["archive_valid"])
         error_codes = {error["code"] for error in report["errors"]}
         self.assertIn("required_event_value_missing", error_codes)
         self.assertIn("invalid_coordinate", error_codes)
@@ -129,7 +129,7 @@ class ObisArchiveTests(SimpleTestCase):
 
         report = validate_obis_tables(tables)
 
-        self.assertTrue(report["valid"])
+        self.assertTrue(report["archive_valid"])
 
     def test_empty_event_and_occurrence_tables_are_rejected(self) -> None:
         """An empty archive is not a usable OBIS occurrence dataset."""
@@ -140,7 +140,7 @@ class ObisArchiveTests(SimpleTestCase):
 
         report = validate_obis_tables(tables)
 
-        self.assertFalse(report["valid"])
+        self.assertFalse(report["archive_valid"])
         self.assertEqual(
             {error["table"] for error in report["errors"] if error["code"] == "required_table_empty"},
             {"event", "occurrence"},

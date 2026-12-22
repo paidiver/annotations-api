@@ -46,7 +46,6 @@ The API stores image sets, annotation sets, images, annotations, labels, and the
 ├── manage.py
 ├── pyproject.toml      # Project metadata & dependencies (uv)
 ├── uv.lock         # Locked dependency versions
-├── tox.ini             # Test, lint, and format automation
 ├── ruff.toml           # Ruff configuration
 ├── README.md
 ├── LICENSE
@@ -252,13 +251,14 @@ uv run --locked python manage.py seed_demo_data \
 
 ### Formatting
 
-Format code using Ruff:
+Format code using Ruff through `uv`:
 
 ```bash
-uv run --locked --group test tox -e format
+uv sync --locked --only-group lint
+uv run --locked --only-group lint ruff format .
 
-# or using Docker
-docker compose -f docker/docker-compose.yml run --rm api tox -e format
+# Compose builds the development image with Ruff and pytest installed.
+docker compose -f docker/docker-compose.yml run --build --rm api ruff format .
 ```
 
 ### Linting
@@ -266,27 +266,29 @@ docker compose -f docker/docker-compose.yml run --rm api tox -e format
 Run lint checks:
 
 ```bash
-uv run --locked --group test tox -e lint
+uv run --locked --only-group lint ruff check .
+uv run --locked --only-group lint ruff format --check .
 
-# or using Docker
-docker compose -f docker/docker-compose.yml run --rm api tox -e lint
+# Compose builds the development image with Ruff and pytest installed.
+docker compose -f docker/docker-compose.yml run --build --rm api ruff check .
+docker compose -f docker/docker-compose.yml run --build --rm api ruff format --check .
 ```
 
 ### Tests
 
-Run the test suite with coverage:
+Run the Django test suite with pytest:
 
 ```bash
-uv run --locked --group test tox
+docker compose -f docker/docker-compose.yml run --build --rm api pytest -ra -v
 ```
 
-or explicitly:
+The Compose command starts the PostGIS database dependency. For a local Python
+environment, start the database first, then run:
 
 ```bash
-docker compose -f docker/docker-compose.yml run --rm api tox -e py313
+uv sync --locked --only-group test
+uv run --locked --only-group test pytest -ra -v
 ```
-
-Coverage reports are written to `coverage_reports/`.
 
 ## API Examples
 

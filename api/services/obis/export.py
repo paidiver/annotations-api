@@ -552,7 +552,7 @@ def _image_set_footprint(image_set: ImageSet) -> str | None:
         image_set: The ImageSet instance whose bounding rectangle is to be serialized.
 
     Returns:
-        A WKT POLYGON string representing the bounding rectangle, or None when any bound is missing, non-finite, or inverted.
+        A WKT POLYGON string for the bounding rectangle, or None when bounds are missing, non-finite, or inverted.
     """
     min_longitude = image_set.min_longitude_degrees
     min_latitude = image_set.min_latitude_degrees
@@ -581,7 +581,7 @@ def _named_uri(value: object | None) -> str | None:
         value: The named-URI model instance to format, or None.
 
     Returns:
-        A string containing the named-URI components separated by '; ', or None if the value is None or has no valid components.
+        A string of named-URI components separated by '; ', or None if no valid components are available.
     """
     if value is None:
         return None

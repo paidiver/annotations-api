@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import uuid
+from datetime import UTC, datetime
 
 from django.db.models import CharField, F, Q, QuerySet, Value
 from django.db.models.functions import Coalesce
@@ -11,7 +12,6 @@ from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import OpenApiParameter, OpenApiResponse, extend_schema
 from rest_framework import status
 from rest_framework.decorators import action
-from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.renderers import JSONRenderer
 from rest_framework.request import Request
 from rest_framework.response import Response
@@ -23,23 +23,27 @@ from api.models.base import DeploymentEnum, FaunaAttractionEnum, MarineZoneEnum
 from api.models.image_set import ImageSet
 from api.renderers import ZipRenderer
 from api.responses import collection_response
+from api.serializers.export import (
+    AnnotationExportData,
+    ObisValidationErrorResponse,
+)
 from api.serializers.search import (
     GroupedSearchResultRow,
     PaginatedSearchResult,
 )
-from api.serializers.export import (
-    AnnotationExportData,
-    ObisArchiveUpload,
-    ObisValidationErrorResponse,
+from api.services.cached_worms_client import (
+    get_aphia_ids_by_name_part,
+    get_aphia_ids_info,
+    get_descendant_aphia_ids,
 )
-from api.services.cached_worms_client import CachedWoRMSClient, get_aphia_ids_by_name_part, get_aphia_ids_info, get_descendant_aphia_ids
 from api.services.obis.archive import (
     ObisArchiveValidationError,
     ValidationReport,
     build_obis_archive,
 )
+from api.services.obis.eml import build_obis_eml
 from api.services.obis.export import ObisTableBuildError, build_obis_tables
-from api.services.obis.validator_client import InvalidObisArchive, validate_obis_archive
+from api.services.obis.validator_client import add_independent_validation
 
 MIN_CHARS_FOR_PARTIAL_MATCH = 3
 
@@ -452,7 +456,7 @@ class AnnotationSearchViewSet(GenericViewSet):
             tables = build_obis_tables(filtered_queryset)
         except ObisTableBuildError as exc:
             report: ValidationReport = {
-                "valid": False,
+                "archive_valid": False,
                 "summary": {
                     "event_count": None,
                     "occurrence_count": None,
@@ -470,42 +474,36 @@ class AnnotationSearchViewSet(GenericViewSet):
                     }
                 ],
                 "warnings": [],
+                "metadata_warnings": [],
+                "publication_ready": None,
+                "independent_validation": {"status": "not_run", "checks_passed": None, "warning": None, "report": None},
             }
             return _obis_validation_error_response(report)
         try:
-            archive, _ = build_obis_archive(tables)
+            eml_xml, metadata_warnings = build_obis_eml(
+                tables,
+                title=f"PAIDIVER annotations search export ({len(tables['occurrence'])} occurrences)",
+                citation=(
+                    f"PAIDIVER Annotations API search export, {len(tables['occurrence'])} occurrences, "
+                    f"generated {datetime.now(UTC).date().isoformat()}."
+                ),
+                method_descriptions=sorted(
+                    {
+                        str(row.get(field))
+                        for row in tables["event"]
+                        for field in ("samplingProtocol",)
+                        if row.get(field)
+                    }
+                ),
+            )
+            archive, _ = build_obis_archive(tables, eml_xml=eml_xml, metadata_warnings=metadata_warnings)
+            archive = add_independent_validation(archive)
         except ObisArchiveValidationError as exc:
             return _obis_validation_error_response(exc.report)
 
         response = HttpResponse(archive, content_type="application/zip")
         response["Content-Disposition"] = 'attachment; filename="obis-dwca.zip"'
         return response
-
-    @extend_schema(
-        request=ObisArchiveUpload,
-        responses={
-            200: OpenApiResponse(description="Independent obistools validation report."),
-            400: OpenApiResponse(description="The upload is not a safe, complete OBIS archive."),
-            502: OpenApiResponse(description="The independent validator is unavailable."),
-        },
-        description="Submit an OBIS Darwin Core Archive to the independent obistools validator service.",
-    )
-    @action(
-        detail=False,
-        methods=["post"],
-        url_path="export/obis/validate",
-        parser_classes=[MultiPartParser, FormParser],
-    )
-    def validate_obis(self, request: Request) -> Response:
-        """Proxy an uploaded Darwin Core Archive to the obistools service."""
-        serializer = ObisArchiveUpload(data=request.data)
-        serializer.is_valid(raise_exception=True)
-        upload = serializer.validated_data["file"]
-        try:
-            report = validate_obis_archive(upload.read())
-        except InvalidObisArchive as exc:
-            return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
-        return Response(report)
 
     def _get_filtered_queryset(self, aphia_ids: list[int], request: Request) -> QuerySet:
         """Get a filtered queryset of Annotation rows for the search request.

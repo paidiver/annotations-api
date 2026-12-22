@@ -8,14 +8,17 @@ import json
 import math
 import zipfile
 from collections.abc import Mapping, Sequence
-from datetime import date, datetime, timezone
+from datetime import UTC, date, datetime
 from typing import Final, Literal, TypedDict
+from urllib.parse import urlsplit
+from uuid import UUID
 from xml.etree import ElementTree
 
 from api.services.obis.export import ObisTables
 
 TableName = Literal["event", "occurrence", "extendedmeasurementorfact"]
 TableRow = Mapping[str, object]
+OCCURRENCE_ID_PARTS: Final = 3
 
 EVENT_FIELDS: Final = (
     "eventID",
@@ -140,10 +143,13 @@ class ValidationSummary(TypedDict):
 class ValidationReport(TypedDict):
     """Machine-readable validation results for the archive."""
 
-    valid: bool
+    archive_valid: bool
     summary: ValidationSummary
     errors: list[ValidationIssue]
     warnings: list[ValidationIssue]
+    metadata_warnings: list[str]
+    publication_ready: bool | None
+    independent_validation: dict[str, object]
 
 
 class ObisArchiveValidationError(ValueError):
@@ -208,7 +214,7 @@ def validate_obis_tables(tables: ObisTables) -> ValidationReport:
 
     _validate_required_values(tables, table_rows, errors)
     event_ids = _validate_event_rows(table_rows["event"], errors)
-    _validate_event_parent_links(table_rows["event"], event_ids, errors)
+    _validate_event_hierarchy(table_rows["event"], event_ids, errors)
     occurrence_ids = _validate_occurrence_rows(table_rows["occurrence"], errors, warnings)
     _validate_occurrence_event_links(table_rows["occurrence"], event_ids, errors)
     _validate_measurement_rows(table_rows["extendedmeasurementorfact"], errors)
@@ -229,10 +235,13 @@ def validate_obis_tables(tables: ObisTables) -> ValidationReport:
         "warning_count": warning_count,
     }
     return {
-        "valid": error_count == 0,
+        "archive_valid": error_count == 0,
         "summary": summary,
         "errors": errors.items,
         "warnings": warnings.items,
+        "metadata_warnings": [],
+        "publication_ready": None,
+        "independent_validation": {"status": "not_run", "checks_passed": None, "warning": None, "report": None},
     }
 
 
@@ -291,6 +300,13 @@ def _validate_event_rows(
     for row in rows:
         record_id = _record_id("event", row)
         event_id = _text_value(row.get("eventID"))
+        if event_id and not _valid_event_id(event_id):
+            errors.add(
+                "event",
+                record_id,
+                "eventID",
+                ("invalid_identifier", "eventID must be a UUID or '{image-set-UUID}:{image-UUID}'."),
+            )
         if event_id in event_ids:
             errors.add(
                 "event",
@@ -300,27 +316,50 @@ def _validate_event_rows(
             )
         elif event_id:
             event_ids[event_id] = row
+        location_id = _text_value(row.get("locationID"))
+        if location_id and not _valid_uri(location_id):
+            errors.add(
+                "event",
+                record_id,
+                "locationID",
+                ("invalid_uri", "locationID must be an absolute URI when provided."),
+            )
         _validate_event(row, record_id, errors)
     return event_ids
 
 
-def _validate_event_parent_links(
+def _validate_event_hierarchy(  # noqa: C901, PLR0912
     rows: Sequence[TableRow],
     event_ids: Mapping[str, TableRow],
     errors: _IssueCollector,
 ) -> None:
-    """Check that each parentEventID resolves and is not self-referential.
+    """Check the one-level image-set to image Event hierarchy and reject cycles.
 
     Args:
         rows: Event rows to validate.
         event_ids: Event rows keyed by their identifiers.
         errors: The collector to which validation errors are added.
     """
+    parent_by_id: dict[str, str] = {}
     for row in rows:
         parent_id = _text_value(row.get("parentEventID"))
+        event_id = _text_value(row.get("eventID"))
+        record_id = _record_id("event", row)
+        event_type = _text_value(row.get("type"))
+        if not parent_id and event_type != "Event":
+            errors.add(
+                "event", record_id, "type", ("invalid_event_type", "A root image-set Event must have type 'Event'.")
+            )
         if not parent_id:
             continue
-        record_id = _record_id("event", row)
+        parent_by_id[event_id or ""] = parent_id
+        if not _valid_event_id(parent_id):
+            errors.add(
+                "event",
+                record_id,
+                "parentEventID",
+                ("invalid_identifier", "parentEventID must use the exported Event identifier format."),
+            )
         if parent_id not in event_ids:
             errors.add(
                 "event",
@@ -338,9 +377,55 @@ def _validate_event_parent_links(
                 "parentEventID",
                 ("self_referencing_event", "An Event cannot be its own parent."),
             )
+        else:
+            if event_type != "StillImage":
+                errors.add(
+                    "event",
+                    record_id,
+                    "type",
+                    ("invalid_event_type", "A child image Event must have type 'StillImage'."),
+                )
+            parent = event_ids[parent_id]
+            if _text_value(parent.get("parentEventID")):
+                errors.add(
+                    "event",
+                    record_id,
+                    "parentEventID",
+                    ("invalid_event_hierarchy", "Image Events must link directly to a root image-set Event."),
+                )
+            if _text_value(parent.get("type")) != "Event":
+                errors.add(
+                    "event",
+                    record_id,
+                    "parentEventID",
+                    ("invalid_event_hierarchy", "A child image Event must have a parent of type 'Event'."),
+                )
+            elif event_id.partition(":")[0] != parent_id:
+                errors.add(
+                    "event",
+                    record_id,
+                    "parentEventID",
+                    ("event_parent_id_mismatch", "A child Event identifier must begin with its parent image-set UUID."),
+                )
+    for event_id in parent_by_id:
+        if event_id not in event_ids:
+            continue
+        current = event_id
+        visited: set[str] = set()
+        while current in parent_by_id:
+            if current in visited:
+                errors.add(
+                    "event",
+                    _record_id("event", event_ids[event_id]),
+                    "parentEventID",
+                    ("cyclic_event_hierarchy", "Event parent links must not contain a cycle."),
+                )
+                break
+            visited.add(current)
+            current = parent_by_id[current]
 
 
-def _validate_occurrence_rows(
+def _validate_occurrence_rows(  # noqa: C901
     rows: Sequence[TableRow],
     errors: _IssueCollector,
     warnings: _IssueCollector,
@@ -359,6 +444,13 @@ def _validate_occurrence_rows(
     for row in rows:
         record_id = _record_id("occurrence", row)
         occurrence_id = _text_value(row.get("occurrenceID"))
+        if occurrence_id and not _valid_occurrence_id(occurrence_id):
+            errors.add(
+                "occurrence",
+                record_id,
+                "occurrenceID",
+                ("invalid_identifier", "occurrenceID must be '{image-set-UUID}:{image-UUID}:{annotation-UUID}'."),
+            )
         if occurrence_id in occurrence_ids:
             errors.add(
                 "occurrence",
@@ -378,6 +470,26 @@ def _validate_occurrence_rows(
                     "No AphiaID/WoRMS identifier is available for this scientific name.",
                 ),
             )
+        else:
+            scientific_name_id = _text_value(row.get("scientificNameID"))
+            if scientific_name_id and not _valid_uri(scientific_name_id):
+                errors.add(
+                    "occurrence",
+                    record_id,
+                    "scientificNameID",
+                    ("invalid_uri", "scientificNameID must be an absolute URI when provided."),
+                )
+        for field in ("identifiedByID", "associatedMedia", "associatedReferences"):
+            raw_value = _text_value(row.get(field))
+            if raw_value:
+                for uri in raw_value.split("|"):
+                    if not _valid_uri(uri.strip()):
+                        errors.add(
+                            "occurrence",
+                            record_id,
+                            field,
+                            ("invalid_uri", f"{field} must contain only absolute URIs separated by '|'."),
+                        )
         _validate_occurrence(row, record_id, errors)
     return occurrence_ids
 
@@ -396,6 +508,7 @@ def _validate_occurrence_event_links(
     """
     for row in rows:
         event_id = _text_value(row.get("eventID"))
+        occurrence_id = _text_value(row.get("occurrenceID"))
         if not event_id:
             continue
         record_id = _record_id("occurrence", row)
@@ -413,6 +526,13 @@ def _validate_occurrence_event_links(
                 record_id,
                 "eventID",
                 ("occurrence_event_not_child", "Occurrences must reference an image-level child Event."),
+            )
+        elif occurrence_id and not occurrence_id.startswith(f"{event_id}:"):
+            errors.add(
+                "occurrence",
+                record_id,
+                "occurrenceID",
+                ("occurrence_event_id_mismatch", "occurrenceID must begin with its referenced Event ID."),
             )
         else:
             for field in ("eventDate", "decimalLatitude", "decimalLongitude"):
@@ -492,12 +612,41 @@ def _validate_measurement_links(
         record_id = _record_id("extendedmeasurementorfact", row)
         event_id = _text_value(row.get("eventID"))
         occurrence_id = _text_value(row.get("occurrenceID"))
-        if event_id and event_id not in event_ids:
+        if not event_id:
+            errors.add(
+                "extendedmeasurementorfact",
+                record_id,
+                "eventID",
+                ("required_value_missing", "Every eMoF row must reference an Event."),
+            )
+        elif event_id not in event_ids:
             errors.add(
                 "extendedmeasurementorfact",
                 record_id,
                 "eventID",
                 ("unresolved_event_reference", f"eventID '{event_id}' does not identify an Event."),
+            )
+        elif not _text_value(event_ids[event_id].get("parentEventID")):
+            errors.add(
+                "extendedmeasurementorfact",
+                record_id,
+                "eventID",
+                ("measurement_event_not_child", "Measurements must reference an image-level child Event."),
+            )
+        measurement_type = _text_value(row.get("measurementType"))
+        if measurement_type == "image area" and occurrence_id:
+            errors.add(
+                "extendedmeasurementorfact",
+                record_id,
+                "occurrenceID",
+                ("unexpected_occurrence_reference", "Image-area measurements must not reference an Occurrence."),
+            )
+        elif measurement_type == "annotation dimension" and not occurrence_id:
+            errors.add(
+                "extendedmeasurementorfact",
+                record_id,
+                "occurrenceID",
+                ("required_occurrence_reference", "Annotation-dimension measurements must reference an Occurrence."),
             )
         if occurrence_id:
             occurrence = occurrence_ids.get(occurrence_id)
@@ -523,11 +672,17 @@ def _validate_measurement_links(
                 )
 
 
-def build_obis_archive(tables: ObisTables) -> tuple[bytes, ValidationReport]:
+def build_obis_archive(
+    tables: ObisTables,
+    eml_xml: str | None = None,
+    metadata_warnings: list[str] | None = None,
+) -> tuple[bytes, ValidationReport]:
     """Validate tables and return a DwC-A ZIP with its validation report.
 
     Args:
         tables: The Event, Occurrence, and eMoF rows to serialize.
+        eml_xml: Optional EML dataset metadata document to include in the archive.
+        metadata_warnings: Non-blocking EML metadata warnings to add to the report.
 
     Returns:
         The ZIP archive bytes and their successful validation report.
@@ -536,19 +691,111 @@ def build_obis_archive(tables: ObisTables) -> tuple[bytes, ValidationReport]:
         ObisArchiveValidationError: The supplied tables contain blocking errors.
     """
     report = validate_obis_tables(tables)
-    if not report["valid"]:
+    report["metadata_warnings"] = metadata_warnings or []
+    xml_errors = validate_obis_xml(_meta_xml(include_eml=eml_xml is not None), eml_xml)
+    for error in xml_errors:
+        report["errors"].append(
+            {
+                "table": "event",
+                "record_id": None,
+                "field": "$xml",
+                "code": "invalid_archive_metadata",
+                "message": error,
+            }
+        )
+    report["summary"]["error_count"] = len(report["errors"])
+    report["archive_valid"] = not report["errors"]
+    if not report["archive_valid"]:
         raise ObisArchiveValidationError(report)
 
     archive = io.BytesIO()
     with zipfile.ZipFile(archive, mode="w", compression=zipfile.ZIP_DEFLATED) as output:
         for table, filename in _TABLE_FILENAMES.items():
             output.writestr(filename, _csv_content(table_rows=tables[table], fields=_TABLE_FIELDS[table]))
-        output.writestr("meta.xml", _meta_xml())
-        output.writestr(
-            "validation-report.json",
-            json.dumps(report, ensure_ascii=False, indent=2, allow_nan=False),
-        )
+        output.writestr("meta.xml", _meta_xml(include_eml=eml_xml is not None))
+        if eml_xml is not None:
+            output.writestr("eml.xml", eml_xml)
+        output.writestr("validation-report.json", json.dumps(report, ensure_ascii=False, indent=2, allow_nan=False))
     return archive.getvalue(), report
+
+
+def validate_obis_xml(meta_xml: str, eml_xml: str | None) -> list[str]:  # noqa: C901, PLR0912, PLR0915
+    """Validate generated DwC-A metadata XML structure and required EML fields.
+
+    Args:
+        meta_xml: Darwin Core Archive descriptor XML.
+        eml_xml: EML metadata XML, or None when no EML is included.
+
+    Returns:
+        Human-readable XML metadata validation errors.
+    """
+    errors: list[str] = []
+    try:
+        root = ElementTree.fromstring(meta_xml)
+    except ElementTree.ParseError as exc:
+        return [f"meta.xml is not well-formed XML: {exc}."]
+
+    if root.tag != f"{{{_DWCTEXT}}}archive":
+        errors.append("meta.xml root element must be a Darwin Core Text archive.")
+    table_nodes = [node for node in root if node.tag.endswith("}core") or node.tag.endswith("}extension")]
+    declared_files = [node.attrib.get("rowType") for node in table_nodes]
+    if not declared_files or declared_files[0] != "http://rs.tdwg.org/dwc/terms/Event":
+        errors.append("meta.xml must declare Event as the core row type.")
+    if "http://rs.tdwg.org/dwc/terms/Occurrence" not in declared_files:
+        errors.append("meta.xml must declare the Occurrence extension.")
+    if "http://rs.iobis.org/obis/terms/ExtendedMeasurementOrFact" not in declared_files:
+        errors.append("meta.xml must declare the OBIS ExtendedMeasurementOrFact extension.")
+    expected_rows = {
+        "http://rs.tdwg.org/dwc/terms/Event": ("event.csv", EVENT_FIELDS),
+        "http://rs.tdwg.org/dwc/terms/Occurrence": ("occurrence.csv", OCCURRENCE_FIELDS),
+        "http://rs.iobis.org/obis/terms/ExtendedMeasurementOrFact": ("extendedmeasurementorfact.csv", EMOF_FIELDS),
+    }
+    for table in table_nodes:
+        row_type = table.attrib.get("rowType")
+        expected = expected_rows.get(row_type or "")
+        if expected is None:
+            errors.append(f"meta.xml declares unsupported row type '{row_type}'.")
+            continue
+        file_nodes = table.findall(f"{{{_DWCTEXT}}}files/{{{_DWCTEXT}}}location")
+        if len(file_nodes) != 1 or (file_nodes and (file_nodes[0].text or "").strip() != expected[0]):
+            errors.append(f"meta.xml row type '{row_type}' must point to '{expected[0]}'.")
+        field_nodes = table.findall(f"{{{_DWCTEXT}}}field")
+        if len(field_nodes) != len(expected[1]):
+            errors.append(f"meta.xml row type '{row_type}' must map all {len(expected[1])} table fields.")
+        id_node = table.find(f"{{{_DWCTEXT}}}id")
+        core_id_node = table.find(f"{{{_DWCTEXT}}}coreid")
+        if row_type == "http://rs.tdwg.org/dwc/terms/Event":
+            if id_node is None or id_node.attrib.get("index") != "0":
+                errors.append("meta.xml Event core identifier must use column index 0.")
+        elif core_id_node is None or core_id_node.attrib.get("index") != "0":
+            errors.append(f"meta.xml extension '{row_type}' must link to core column index 0.")
+
+    if eml_xml is not None:
+        try:
+            eml = ElementTree.fromstring(eml_xml)
+        except ElementTree.ParseError as exc:
+            errors.append(f"eml.xml is not well-formed XML: {exc}.")
+        else:
+            if eml.tag != "{eml://ecoinformatics.org/eml-2.2.0}eml":
+                errors.append("eml.xml root element must use the EML 2.2 namespace.")
+            dataset = eml.find("{eml://ecoinformatics.org/eml-2.2.0}dataset")
+            if dataset is None:
+                errors.append("eml.xml must contain a dataset element.")
+            else:
+                for required in ("title", "creator", "metadataProvider", "pubDate", "language", "abstract", "contact"):
+                    element = dataset.find(f"{{eml://ecoinformatics.org/eml-2.2.0}}{required}")
+                    if element is None:
+                        errors.append(f"eml.xml dataset is missing required {required} metadata.")
+                    elif (
+                        required not in {"creator", "metadataProvider", "contact"}
+                        and not "".join(element.itertext()).strip()
+                    ):
+                        errors.append(f"eml.xml dataset {required} must not be empty.")
+            if root.attrib.get("metadata") != "eml.xml":
+                errors.append("meta.xml must reference eml.xml when EML metadata is included.")
+    elif "metadata" in root.attrib:
+        errors.append("meta.xml references EML metadata but eml.xml was not supplied.")
+    return errors
 
 
 def _validate_event(
@@ -757,6 +1004,22 @@ def _validate_measurement(
                 ("invalid_measurement_value", "measurementValue must be a finite non-negative number."),
             )
     measurement_type = _text_value(row.get("measurementType"))
+    measurement_type_id = _text_value(row.get("measurementTypeID"))
+    if measurement_type_id and not _valid_uri(measurement_type_id):
+        errors.add(
+            "extendedmeasurementorfact",
+            record_id,
+            "measurementTypeID",
+            ("invalid_uri", "measurementTypeID must be an absolute URI when provided."),
+        )
+    unit_id = _text_value(row.get("measurementUnitID"))
+    if unit_id and not _valid_uri(unit_id):
+        errors.add(
+            "extendedmeasurementorfact",
+            record_id,
+            "measurementUnitID",
+            ("invalid_uri", "measurementUnitID must be an absolute URI when provided."),
+        )
     expected_unit = _UNITS_BY_MEASUREMENT.get(measurement_type or "")
     if expected_unit is not None and (
         row.get("measurementUnit") != expected_unit[0] or row.get("measurementUnitID") != expected_unit[1]
@@ -801,7 +1064,7 @@ def _csv_content(table_rows: Sequence[TableRow], fields: tuple[str, ...]) -> str
     return buffer.getvalue()
 
 
-def _meta_xml() -> str:
+def _meta_xml(include_eml: bool = False) -> str:
     """Describe the Event core and its Occurrence and OBIS eMoF extensions.
 
     Returns:
@@ -810,9 +1073,12 @@ def _meta_xml() -> str:
     xsi = "http://www.w3.org/2001/XMLSchema-instance"
     ElementTree.register_namespace("", _DWCTEXT)
     ElementTree.register_namespace("xsi", xsi)
+    attributes = {f"{{{xsi}}}schemaLocation": (f"{_DWCTEXT} http://rs.tdwg.org/dwc/text/tdwg_dwc_text.xsd")}
+    if include_eml:
+        attributes["metadata"] = "eml.xml"
     root = ElementTree.Element(
         f"{{{_DWCTEXT}}}archive",
-        {f"{{{xsi}}}schemaLocation": (f"{_DWCTEXT} http://rs.tdwg.org/dwc/text/tdwg_dwc_text.xsd")},
+        attributes,
     )
     core = _table_element(root, "core", "http://rs.tdwg.org/dwc/terms/Event", "event.csv")
     ElementTree.SubElement(core, f"{{{_DWCTEXT}}}id", {"index": "0"})
@@ -961,6 +1227,37 @@ def _numeric_value(value: object) -> float | None:
     return number if math.isfinite(number) else None
 
 
+def _valid_event_id(value: str) -> bool:
+    """Check an exported Event ID: one UUID or two UUIDs joined by a colon."""
+    parts = value.split(":")
+    if len(parts) not in {1, 2}:
+        return False
+    try:
+        return all(str(UUID(part)) == part.lower() for part in parts)
+    except (ValueError, AttributeError):
+        return False
+
+
+def _valid_occurrence_id(value: str) -> bool:
+    """Check the exporter Occurrence ID format, including its Annotation UUID."""
+    parts = value.split(":")
+    if len(parts) != OCCURRENCE_ID_PARTS:
+        return False
+    try:
+        return all(str(UUID(part)) == part.lower() for part in parts)
+    except (ValueError, AttributeError):
+        return False
+
+
+def _valid_uri(value: str) -> bool:
+    """Return whether a value is a syntactically absolute URI reference."""
+    try:
+        parsed = urlsplit(value.strip())
+        return bool(parsed.scheme and (parsed.netloc or parsed.path))
+    except ValueError:
+        return False
+
+
 def _is_iso_date(value: object) -> bool:
     """Check that the value is a date/datetime or parseable ISO 8601 text.
 
@@ -998,11 +1295,7 @@ def _csv_value(value: object) -> str:
 
     if isinstance(value, datetime):
         if value.utcoffset() is not None:
-            return (
-                value.astimezone(timezone.utc)
-                .isoformat(timespec="seconds")
-                .replace("+00:00", "Z")
-            )
+            return value.astimezone(UTC).isoformat(timespec="seconds").replace("+00:00", "Z")
         return value.isoformat(timespec="seconds")
 
     if isinstance(value, date):

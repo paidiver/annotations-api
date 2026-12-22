@@ -23,7 +23,7 @@ class RouteOrganizationTests(SimpleTestCase):
             ("/api/annotations/search/grouped/", "get", "Annotation Search", False),
             ("/api/annotations/search/export/", "get", "Annotation Search", False),
             ("/api/annotations/search/export/obis/", "get", "Annotation Search", False),
-            ("/api/annotations/search/export/obis/validate/", "post", "Annotation Search", False),
+            ("/api/obis-validation/", "post", "OBIS", False),
         ]
         for path, method, tag, deprecated in routes:
             with self.subTest(path=path):
@@ -49,7 +49,7 @@ class RouteOrganizationTests(SimpleTestCase):
         """Keep the existing reverse name pointing at the new export URL."""
         self.assertEqual(reverse("search-export-data"), "/api/annotations/search/export/")
         self.assertEqual(reverse("search-export-obis"), "/api/annotations/search/export/obis/")
-        self.assertEqual(reverse("search-validate-obis"), "/api/annotations/search/export/obis/validate/")
+        self.assertEqual(reverse("obis-validation"), "/api/obis-validation/")
 
     def test_removed_routes_do_not_resolve(self) -> None:
         """Removed aliases must neither resolve nor appear in the schema."""

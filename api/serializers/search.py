@@ -1,6 +1,6 @@
 """Response serializers for annotation search and exports."""
 
-from drf_spectacular.utils import extend_schema_serializer, inline_serializer
+from drf_spectacular.utils import extend_schema_serializer
 from rest_framework import serializers
 
 

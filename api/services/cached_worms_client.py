@@ -139,6 +139,20 @@ class CachedWoRMSClient:
         aphia_ids = [str(aphia_id) for aphia_id in aphia_ids]
         return self._get(f"/taxa/?aphia_ids[]={"&aphia_ids[]=".join(aphia_ids)}")
 
+    def bulk_classification(self, aphia_ids: list[int]) -> list[dict]:
+        """Fetch unique taxa and their parent fields in one cache request.
+
+        Args:
+            aphia_ids: Positive AphiaIDs to resolve.
+
+        Returns:
+            Taxon details for identifiers available in the cache.
+        """
+        if not aphia_ids:
+            return []
+        response = self._post("/taxa/bulk_classification/", json={"aphia_ids": sorted(set(aphia_ids))})
+        response.raise_for_status()
+        return response.json()
 
 
 def get_descendant_aphia_ids(aphia_ids: list[int]) -> dict[dict]:
@@ -160,7 +174,6 @@ def get_descendant_aphia_ids(aphia_ids: list[int]) -> dict[dict]:
             "rank": detail["rank"],
         }
     return return_dict
-
 
 
 def get_aphia_ids_by_name_part(name_part: str) -> dict[dict]:

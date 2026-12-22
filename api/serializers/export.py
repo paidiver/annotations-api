@@ -1,6 +1,6 @@
 """Response serializers for annotation search and exports."""
 
-from drf_spectacular.utils import extend_schema_serializer, inline_serializer
+from drf_spectacular.utils import inline_serializer
 from rest_framework import serializers
 
 CreatorExportItem = inline_serializer(
@@ -168,7 +168,7 @@ ObisValidationWarnings = inline_serializer(
 ObisValidationReport = inline_serializer(
     name="ObisValidationReport",
     fields={
-        "valid": serializers.BooleanField(),
+        "archive_valid": serializers.BooleanField(),
         "summary": inline_serializer(
             name="ObisValidationSummary",
             fields={
@@ -181,6 +181,9 @@ ObisValidationReport = inline_serializer(
         ),
         "errors": ObisValidationErrors,
         "warnings": ObisValidationWarnings,
+        "metadata_warnings": serializers.ListField(child=serializers.CharField()),
+        "publication_ready": serializers.BooleanField(allow_null=True),
+        "independent_validation": serializers.JSONField(),
     },
 )
 
