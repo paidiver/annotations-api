@@ -197,3 +197,65 @@ AnnotationExportData = inline_serializer(
         "image_sets": AnnotationExportImageSet,
     },
 )
+
+
+ObisValidationIssueFields = {
+    "table": serializers.CharField(),
+    "record_id": serializers.CharField(allow_null=True),
+    "field": serializers.CharField(),
+    "code": serializers.CharField(),
+    "message": serializers.CharField(),
+}
+
+
+ObisValidationErrors = inline_serializer(
+    name="ObisValidationError",
+    many=True,
+    fields=ObisValidationIssueFields,
+)
+
+
+ObisValidationWarnings = inline_serializer(
+    name="ObisValidationWarning",
+    many=True,
+    fields=ObisValidationIssueFields,
+)
+
+
+ObisValidationReport = inline_serializer(
+    name="ObisValidationReport",
+    fields={
+        "valid": serializers.BooleanField(),
+        "summary": inline_serializer(
+            name="ObisValidationSummary",
+            fields={
+                "event_count": serializers.IntegerField(allow_null=True),
+                "occurrence_count": serializers.IntegerField(allow_null=True),
+                "extendedmeasurementorfact_count": serializers.IntegerField(allow_null=True),
+                "error_count": serializers.IntegerField(),
+                "warning_count": serializers.IntegerField(),
+            },
+        ),
+        "errors": ObisValidationErrors,
+        "warnings": ObisValidationWarnings,
+    },
+)
+
+
+ObisValidationErrorResponse = inline_serializer(
+    name="ObisValidationErrorResponse",
+    fields={
+        "type": serializers.CharField(),
+        "title": serializers.CharField(),
+        "status": serializers.IntegerField(),
+        "detail": serializers.CharField(),
+        "code": serializers.CharField(),
+        "validation_report": ObisValidationReport,
+    },
+)
+
+
+class ObisArchiveUpload(serializers.Serializer):
+    """A Darwin Core Archive submitted for independent OBIS validation."""
+
+    file = serializers.FileField(help_text="OBIS Darwin Core Archive ZIP file.")

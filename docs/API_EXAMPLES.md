@@ -110,6 +110,42 @@ It uses export-specific field names such as `annotation_label_name` and
 `annotation_shape_name`; it does not return the flat search response structure
 or optional summary/info sections.
 
+### Export an OBIS Darwin Core Archive
+
+The OBIS export applies the same search filters, but returns a ZIP archive with
+`event.csv`, `occurrence.csv`, `extendedmeasurementorfact.csv`, `meta.xml`, and
+`validation-report.json`:
+
+```bash
+curl -sS --get "$API_BASE/api/annotations/search/export/obis/" \
+  --data-urlencode 'name_part=coral' \
+  --data-urlencode 'min_lat=49.95' \
+  --data-urlencode 'max_lat=50.10' \
+  --output obis-dwca.zip
+```
+
+The export is all-or-nothing. If required values or cross-table links fail
+validation, the endpoint returns `422 Unprocessable Entity` with an
+`application/problem+json` response. The `validation_report` property contains
+record counts plus actionable errors and warnings; no partial ZIP is returned.
+If source transformation fails before table construction completes, row counts
+are `null`. Missing AphiaIDs are warnings, while missing scientific names,
+required Event values, or invalid table relationships block the archive.
+
+The API accepts `application/zip` during content negotiation. To run the
+separate official `obistools` checks after downloading an archive:
+
+```bash
+curl -sS -X POST "$API_BASE/api/annotations/search/export/obis/validate/" \
+  -H "Authorization: Bearer $API_TOKEN" \
+  -F 'file=@obis-dwca.zip;type=application/zip'
+```
+
+This forwards the complete archive to the internal `obis-validator` service.
+Its report identifies the `obistools` version and checks that ran. Geography,
+bathymetry, and live taxonomy checks are deliberately excluded from the local
+service because they require external datasets or network access.
+
 ## Look up WoRMS taxa
 
 ```bash

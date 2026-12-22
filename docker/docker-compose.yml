@@ -22,7 +22,8 @@ services:
       - ../.env
     restart: always
     depends_on:
-      - db
+      db:
+        condition: service_started
     ports:
       - "8000:8000"
     command: >
@@ -32,6 +33,18 @@ services:
     volumes:
       - ../:/app:Z
       - ../docker/scripts:/tmp/scripts
+    networks:
+      - shared_services
+    environment:
+      OBIS_VALIDATOR_URL: http://obis-validator:8080
+
+  obis-validator:
+    build:
+      context: ../
+      dockerfile: docker/Dockerfile.obis-validator
+    restart: unless-stopped
+    expose:
+      - "8080"
     networks:
       - shared_services
 

@@ -124,6 +124,11 @@ WSGI_APPLICATION = "config.wsgi.application"
 SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY", "dev-secret-key-change-me")
 DEBUG = os.environ.get("DJANGO_DEBUG", "1") == "1"
 
+OBIS_VALIDATOR_URL = os.environ.get("OBIS_VALIDATOR_URL", "http://obis-validator:8080")
+OBIS_VALIDATOR_TIMEOUT_SECONDS = float(os.environ.get("OBIS_VALIDATOR_TIMEOUT_SECONDS", "120"))
+OBIS_VALIDATOR_MAX_UPLOAD_BYTES = int(os.environ.get("OBIS_VALIDATOR_MAX_UPLOAD_BYTES", str(50 * 1024 * 1024)))
+OBIS_VALIDATOR_MAX_EXPANDED_BYTES = int(os.environ.get("OBIS_VALIDATOR_MAX_EXPANDED_BYTES", str(250 * 1024 * 1024)))
+
 
 DATABASES = {
     "default": {

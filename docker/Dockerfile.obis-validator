@@ -1,0 +1,41 @@
+FROM debian:bookworm-slim
+
+ARG OBISTOOLS_REF=a66c888397d2f6267beded75ac521b49eed7ca32
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+        ca-certificates \
+        curl \
+        python3 \
+        r-base-core \
+        r-cran-dplyr \
+        r-cran-jsonlite \
+        r-cran-stringr \
+    && rm -rf /var/lib/apt/lists/*
+
+RUN mkdir -p /opt/obistools \
+    && for file in util.R check_eventids.R check_fields.R check_eventdate.R; do \
+        curl -fsSL "https://raw.githubusercontent.com/iobis/obistools/${OBISTOOLS_REF}/R/${file}" \
+          -o "/opt/obistools/${file}"; \
+       done \
+    && curl -fsSL "https://raw.githubusercontent.com/iobis/obistools/${OBISTOOLS_REF}/LICENSE" \
+      -o /opt/obistools/LICENSE
+
+WORKDIR /srv/validator
+COPY obis-validator-service/server.py obis-validator-service/validate.R ./
+
+RUN useradd --create-home --uid 10001 validator \
+    && chown -R validator:validator /srv/validator
+USER validator
+
+ENV VALIDATOR_PORT=8080 \
+    OBISTOOLS_REF=${OBISTOOLS_REF} \
+    VALIDATOR_MAX_UPLOAD_BYTES=52428800 \
+    VALIDATOR_MAX_EXPANDED_BYTES=262144000 \
+    VALIDATOR_TIMEOUT_SECONDS=120
+
+EXPOSE 8080
+HEALTHCHECK --interval=60s --timeout=3s --start-period=10s --retries=5 \
+    CMD python3 -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/healthz', timeout=2)"
+
+CMD ["python3", "server.py"]
