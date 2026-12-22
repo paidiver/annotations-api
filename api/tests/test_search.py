@@ -13,7 +13,7 @@ from api.models import Annotation, Creator, Image, Label, LabelSet
 from api.models.annotation_set import AnnotationSet
 from api.models.fields import Platform, Project
 from api.models.image_set import ImageSet
-from api.views.search import AnnotationSearchViewSet, _get_aphia_ids_by_name_part, _get_descendant_aphia_ids
+from api.views.search import AnnotationSearchViewSet, get_aphia_ids_by_name_part, get_descendant_aphia_ids
 
 
 class AnnotationSearchViewSetTests(APITestCase):
@@ -106,7 +106,7 @@ class AnnotationSearchViewSetTests(APITestCase):
         self.list_url = reverse("search-list")
         self.grouped_url = reverse("search-list-grouped")
 
-    @patch("api.views.search._get_aphia_ids_info")
+    @patch("api.services.cached_worms_client.get_aphia_ids_info")
     def test_ordering_is_applied_before_pagination(self, mocked_info: Mock) -> None:
         """Every ordering option chooses the correct first row in both search formats."""
         mocked_info.return_value = {1001: {}, 2002: {}}
@@ -129,7 +129,7 @@ class AnnotationSearchViewSetTests(APITestCase):
                             rows = [row for group in rows.values() for row in group]
                         self.assertEqual([str(row["uuid"]) for row in rows], [str(expected.pk)])
 
-    @patch("api.views.search._get_aphia_ids_info")
+    @patch("api.services.cached_worms_client.get_aphia_ids_info")
     def test_ordering_ties_use_uuid_and_default_order_is_preserved(self, mocked_info: Mock) -> None:
         """Equal keys paginate deterministically; omitting ordering keeps the set-based order."""
         mocked_info.return_value = {1001: {}, 2002: {}}
@@ -143,7 +143,7 @@ class AnnotationSearchViewSetTests(APITestCase):
         self.assertEqual(ordered.data["meta"]["summary"], default.data["meta"]["summary"])
         self.assertEqual(ordered.data["meta"]["summary"]["n_annotations"], 2)
 
-    @patch("api.views.search._get_aphia_ids_by_name_part", return_value={})
+    @patch("api.services.cached_worms_client.get_aphia_ids_by_name_part", return_value={})
     def test_ordering_places_unknown_aphia_ids_last(self, mocked_lookup: Mock) -> None:
         """Name searches can include labels without an AphiaID, which sort after known IDs."""
         Label.objects.filter(pk=self.label_1.pk).update(name="Shared A", lowest_aphia_id=None)
@@ -154,7 +154,7 @@ class AnnotationSearchViewSetTests(APITestCase):
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertEqual([row["label_aphia_id"] for row in response.data["results"]], [2002, None])
 
-    @patch("api.views.search._get_aphia_ids_info")
+    @patch("api.services.cached_worms_client.get_aphia_ids_info")
     def test_invalid_ordering_is_rejected_before_upstream_lookup(self, mocked_info: Mock) -> None:
         """Only the public ascending ordering keys are accepted."""
         for url in (self.list_url, self.grouped_url, reverse("search-export-data")):
@@ -165,7 +165,7 @@ class AnnotationSearchViewSetTests(APITestCase):
                     self.assertIn("order_by", {error["field"]: error["message"] for error in response.data["errors"]})
         mocked_info.assert_not_called()
 
-    @patch("api.views.search._get_aphia_ids_info")
+    @patch("api.services.cached_worms_client.get_aphia_ids_info")
     def test_export_annotation_ordering(self, mocked_info: Mock) -> None:
         """Export annotation rows use the same ordering despite their different field aliases."""
         mocked_info.return_value = {1001: {}, 2002: {}}
@@ -254,14 +254,14 @@ class AnnotationSearchViewSetTests(APITestCase):
 
         self.assertEqual(len(data["results"]), 2)
 
-    @patch("api.views.search._get_aphia_ids_info")
-    def test_list_ignores_invalid_aphia_ids_in_query(self, mocked_get_aphia_ids_info: Mock) -> None:
+    @patch("api.services.cached_worms_client.get_aphia_ids_info")
+    def test_list_ignores_invalid_aphia_ids_in_query(self, mockedget_aphia_ids_info: Mock) -> None:
         """Test invalid aphia_ids[] values are ignored and valid ones are still used.
 
         Args:
-            mocked_get_aphia_ids_info (Mock): Mock of the _get_aphia_ids_info function.
+            mockedget_aphia_ids_info (Mock): Mock of the get_aphia_ids_info function.
         """
-        mocked_get_aphia_ids_info.return_value = {
+        mockedget_aphia_ids_info.return_value = {
             1001: {"aphia_id": 1001, "scientific_name": "Gadus morhua", "rank": "Species"}
         }
         resp = self.client.get(
@@ -273,14 +273,14 @@ class AnnotationSearchViewSetTests(APITestCase):
         self.assertEqual(resp.data["count"], 1)
         self.assertEqual(resp.data["results"][0]["label_aphia_id"], 1001)
 
-    @patch("api.views.search._get_aphia_ids_by_name_part")
-    def test_list_filters_by_name_part(self, mocked_get_aphia_ids_by_name_part: Mock) -> None:
+    @patch("api.services.cached_worms_client.get_aphia_ids_by_name_part")
+    def test_list_filters_by_name_part(self, mockedget_aphia_ids_by_name_part: Mock) -> None:
         """Test listing search results using name_part lookup.
 
         Args:
-            mocked_get_aphia_ids_by_name_part (Mock): Mock of the _get_aphia_ids_by_name_part function.
+            mockedget_aphia_ids_by_name_part (Mock): Mock of the get_aphia_ids_by_name_part function.
         """
-        mocked_get_aphia_ids_by_name_part.return_value = {
+        mockedget_aphia_ids_by_name_part.return_value = {
             1001: {"aphia_id": 1001, "scientific_name": "Gadus morhua", "rank": "Species"}
         }
 
@@ -290,63 +290,63 @@ class AnnotationSearchViewSetTests(APITestCase):
         self.assertEqual(resp.data["count"], 1)
         self.assertIsNone(resp.data["meta"].get("summary"))
         self.assertEqual(resp.data["results"][0]["label_name"], "Cod")
-        mocked_get_aphia_ids_by_name_part.assert_called_once_with("cod")
+        mockedget_aphia_ids_by_name_part.assert_called_once_with("cod")
 
-    @patch("api.views.search._get_aphia_ids_by_name_part")
+    @patch("api.services.cached_worms_client.get_aphia_ids_by_name_part")
     def test_list_filters_by_label_name_when_name_part_finds_no_aphia_ids(
         self,
-        mocked_get_aphia_ids_by_name_part: Mock,
+        mockedget_aphia_ids_by_name_part: Mock,
     ) -> None:
         """Test list falls back to label name search when name_part produces no AphiaIDs.
 
         Args:
-            mocked_get_aphia_ids_by_name_part (Mock): Mock of the _get_aphia_ids_by_name_part function.
+            mockedget_aphia_ids_by_name_part (Mock): Mock of the get_aphia_ids_by_name_part function.
         """
-        mocked_get_aphia_ids_by_name_part.return_value = {}
+        mockedget_aphia_ids_by_name_part.return_value = {}
 
         resp = self.client.get(self.list_url, {"name_part": "cod"})
 
         self.assertEqual(resp.status_code, status.HTTP_200_OK)
         self.assertEqual(resp.data["count"], 1)
         self.assertEqual(resp.data["results"][0]["label_name"], "Cod")
-        mocked_get_aphia_ids_by_name_part.assert_called_once_with("cod")
+        mockedget_aphia_ids_by_name_part.assert_called_once_with("cod")
 
-    @patch("api.views.search._get_aphia_ids_by_name_part")
-    @patch("api.views.search._get_aphia_ids_info")
+    @patch("api.services.cached_worms_client.get_aphia_ids_by_name_part")
+    @patch("api.services.cached_worms_client.get_aphia_ids_info")
     def test_list_returns_404_when_name_part_finds_no_aphia_ids_or_label_name(
         self,
-        mocked_get_aphia_ids_by_name_part: Mock,
-        mocked_get_aphia_ids_info: Mock,
+        mockedget_aphia_ids_by_name_part: Mock,
+        mockedget_aphia_ids_info: Mock,
     ) -> None:
         """Test list returns 404 when neither AphiaIDs nor label names match.
 
         Args:
-            mocked_get_aphia_ids_by_name_part (Mock): Mock of the _get_aphia_ids_by_name_part function.
-            mocked_get_aphia_ids_info (Mock): Mock of the _get_aphia_ids_info function.
+            mockedget_aphia_ids_by_name_part (Mock): Mock of the get_aphia_ids_by_name_part function.
+            mockedget_aphia_ids_info (Mock): Mock of the get_aphia_ids_info function.
         """
-        mocked_get_aphia_ids_by_name_part.return_value = {}
-        mocked_get_aphia_ids_info.return_value = {}
+        mockedget_aphia_ids_by_name_part.return_value = {}
+        mockedget_aphia_ids_info.return_value = {}
 
         resp = self.client.get(self.list_url, {"name_part": "does-not-exist"})
 
         self.assertEqual(resp.status_code, status.HTTP_200_OK)
         self.assertEqual(resp.data, {"count": 0, "next": None, "previous": None, "results": [], "meta": {}})
 
-    @patch("api.views.search._get_descendant_aphia_ids")
-    @patch("api.views.search._get_aphia_ids_info")
+    @patch("api.services.cached_worms_client.get_descendant_aphia_ids")
+    @patch("api.services.cached_worms_client.get_aphia_ids_info")
     def test_list_include_descendants_adds_results(
-        self, mocked_get_descendant_aphia_ids: Mock, mocked_get_aphia_ids_info: Mock
+        self, mockedget_descendant_aphia_ids: Mock, mockedget_aphia_ids_info: Mock
     ) -> None:
         """Test include_descendants=true includes descendant AphiaIDs in the search.
 
         Args:
-            mocked_get_descendant_aphia_ids (Mock): Mock of the _get_descendant_aphia_ids function.
-            mocked_get_aphia_ids_info (Mock): Mock of the _get_aphia_ids_info function.
+            mockedget_descendant_aphia_ids (Mock): Mock of the get_descendant_aphia_ids function.
+            mockedget_aphia_ids_info (Mock): Mock of the get_aphia_ids_info function.
         """
-        mocked_get_descendant_aphia_ids.return_value = {
+        mockedget_descendant_aphia_ids.return_value = {
             2002: {"aphia_id": 2002, "scientific_name": "Cancer pagurus", "rank": "Species"}
         }
-        mocked_get_aphia_ids_info.return_value = {
+        mockedget_aphia_ids_info.return_value = {
             1001: {"aphia_id": 1001, "scientific_name": "Gadus morhua", "rank": "Species"},
         }
 
@@ -361,31 +361,31 @@ class AnnotationSearchViewSetTests(APITestCase):
 
         returned_aphia_ids = sorted(item["label_aphia_id"] for item in resp.data["results"])
         self.assertEqual(returned_aphia_ids, [1001, 2002])
-        mocked_get_descendant_aphia_ids.assert_called_once_with([1001])
+        mockedget_descendant_aphia_ids.assert_called_once_with([1001])
 
-    @patch("api.views.search._get_aphia_ids_by_name_part")
-    @patch("api.views.search._get_descendant_aphia_ids")
+    @patch("api.services.cached_worms_client.get_aphia_ids_by_name_part")
+    @patch("api.services.cached_worms_client.get_descendant_aphia_ids")
     def test_list_deduplicates_aphia_ids_from_query_name_part_and_descendants(
         self,
-        mocked_get_descendant_aphia_ids: Mock,
-        mocked_get_aphia_ids_by_name_part: Mock,
+        mockedget_descendant_aphia_ids: Mock,
+        mockedget_aphia_ids_by_name_part: Mock,
     ) -> None:
         """Test AphiaIDs are deduplicated before querying.
 
         Args:
-            mocked_get_descendant_aphia_ids (Mock): Mock of the _get_descendant_aphia_ids function.
-            mocked_get_aphia_ids_by_name_part (Mock): Mock of the _get_aphia_ids_by_name_part function.
+            mockedget_descendant_aphia_ids (Mock): Mock of the get_descendant_aphia_ids function.
+            mockedget_aphia_ids_by_name_part (Mock): Mock of the get_aphia_ids_by_name_part function.
         """
-        mocked_get_aphia_ids_by_name_part.return_value = {
+        mockedget_aphia_ids_by_name_part.return_value = {
             1001: {"aphia_id": 1001, "scientific_name": "Gadus morhua", "rank": "Species"},
             2002: {"aphia_id": 2002, "scientific_name": "Cancer pagurus", "rank": "Species"},
         }
-        mocked_get_descendant_aphia_ids.return_value = {
+        mockedget_descendant_aphia_ids.return_value = {
             1001: {"aphia_id": 1001, "scientific_name": "Gadus morhua", "rank": "Species"},
             2002: {"aphia_id": 2002, "scientific_name": "Cancer pagurus", "rank": "Species"},
         }
 
-        with patch("api.views.search._get_aphia_ids_info", return_value={1001: {}, 2002: {}}):
+        with patch("api.services.cached_worms_client.get_aphia_ids_info", return_value={1001: {}, 2002: {}}):
             resp = self.client.get(
                 self.list_url,
                 {
@@ -411,14 +411,14 @@ class AnnotationSearchViewSetTests(APITestCase):
             {"query": "At least one of 'aphia_ids[]' or 'name_part' query parameters must be provided."},
         )
 
-    @patch("api.views.search._get_aphia_ids_info")
-    def test_grouped_filters_by_aphia_ids(self, mocked_get_aphia_ids_info: Mock) -> None:
+    @patch("api.services.cached_worms_client.get_aphia_ids_info")
+    def test_grouped_filters_by_aphia_ids(self, mockedget_aphia_ids_info: Mock) -> None:
         """Test grouped endpoint returns grouped rows keyed by annotation set id.
 
         Args:
-            mocked_get_aphia_ids_info (Mock): Mock of the _get_aphia_ids_info function.
+            mockedget_aphia_ids_info (Mock): Mock of the get_aphia_ids_info function.
         """
-        mocked_get_aphia_ids_info.return_value = {
+        mockedget_aphia_ids_info.return_value = {
             1001: {"aphia_id": 1001, "scientific_name": "Gadus morhua", "rank": "Species"},
         }
 
@@ -448,14 +448,14 @@ class AnnotationSearchViewSetTests(APITestCase):
         self.assertEqual(row["annotation_dimension_pixels"], 123)
         self.assertEqual(row["annotator_name"], "Test Annotator")
 
-    @patch("api.views.search._get_aphia_ids_info")
-    def test_grouped_returns_summary_when_requested(self, mocked_get_aphia_ids_info: Mock) -> None:
+    @patch("api.services.cached_worms_client.get_aphia_ids_info")
+    def test_grouped_returns_summary_when_requested(self, mockedget_aphia_ids_info: Mock) -> None:
         """Test grouped includes summary when add_summary=true.
 
         Args:
-            mocked_get_aphia_ids_info (Mock): Mock of the _get_aphia_ids_info function.
+            mockedget_aphia_ids_info (Mock): Mock of the get_aphia_ids_info function.
         """
-        mocked_get_aphia_ids_info.return_value = {
+        mockedget_aphia_ids_info.return_value = {
             1001: {"aphia_id": 1001, "scientific_name": "Gadus morhua", "rank": "Species"},
             2002: {"aphia_id": 2002, "scientific_name": "Cancer pagurus", "rank": "Species"},
         }
@@ -479,14 +479,14 @@ class AnnotationSearchViewSetTests(APITestCase):
         grouped = {group["annotation_set_uuid"]: group["annotations"] for group in data["results"]}
         self.assertEqual(set(grouped.keys()), {str(self.annotation_set_1.id), str(self.annotation_set_2.id)})
 
-    @patch("api.views.search._get_aphia_ids_by_name_part")
-    def test_grouped_filters_by_name_part(self, mocked_get_aphia_ids_by_name_part: Mock) -> None:
+    @patch("api.services.cached_worms_client.get_aphia_ids_by_name_part")
+    def test_grouped_filters_by_name_part(self, mockedget_aphia_ids_by_name_part: Mock) -> None:
         """Test grouped endpoint supports name_part lookup.
 
         Args:
-            mocked_get_aphia_ids_by_name_part (Mock): Mock of the _get_aphia_ids_by_name_part function.
+            mockedget_aphia_ids_by_name_part (Mock): Mock of the get_aphia_ids_by_name_part function.
         """
-        mocked_get_aphia_ids_by_name_part.return_value = {
+        mockedget_aphia_ids_by_name_part.return_value = {
             2002: {"aphia_id": 2002, "scientific_name": "Cancer pagurus", "rank": "Species"}
         }
 
@@ -499,17 +499,17 @@ class AnnotationSearchViewSetTests(APITestCase):
         self.assertEqual(list(grouped.keys()), [str(self.annotation_set_2.id)])
         self.assertEqual(grouped[str(self.annotation_set_2.id)][0]["label_name"], "Crab")
 
-    @patch("api.views.search._get_aphia_ids_by_name_part")
+    @patch("api.services.cached_worms_client.get_aphia_ids_by_name_part")
     def test_grouped_filters_by_label_name_when_name_part_finds_no_aphia_ids(
         self,
-        mocked_get_aphia_ids_by_name_part: Mock,
+        mockedget_aphia_ids_by_name_part: Mock,
     ) -> None:
         """Test grouped falls back to label name search when name_part produces no AphiaIDs.
 
         Args:
-            mocked_get_aphia_ids_by_name_part (Mock): Mock of the _get_aphia_ids_by_name_part function.
+            mockedget_aphia_ids_by_name_part (Mock): Mock of the get_aphia_ids_by_name_part function.
         """
-        mocked_get_aphia_ids_by_name_part.return_value = []
+        mockedget_aphia_ids_by_name_part.return_value = []
 
         resp = self.client.get(self.grouped_url, {"name_part": "cra"})
 
@@ -520,17 +520,17 @@ class AnnotationSearchViewSetTests(APITestCase):
         self.assertEqual(list(grouped.keys()), [str(self.annotation_set_2.id)])
         self.assertEqual(grouped[str(self.annotation_set_2.id)][0]["label_name"], "Crab")
 
-    @patch("api.views.search._get_aphia_ids_by_name_part")
+    @patch("api.services.cached_worms_client.get_aphia_ids_by_name_part")
     def test_grouped_returns_404_when_name_part_finds_no_aphia_ids_or_label_name(
         self,
-        mocked_get_aphia_ids_by_name_part: Mock,
+        mockedget_aphia_ids_by_name_part: Mock,
     ) -> None:
         """Test grouped returns 404 when neither AphiaIDs nor label names match.
 
         Args:
-            mocked_get_aphia_ids_by_name_part (Mock): Mock of the _get_aphia_ids_by_name_part function.
+            mockedget_aphia_ids_by_name_part (Mock): Mock of the get_aphia_ids_by_name_part function.
         """
-        mocked_get_aphia_ids_by_name_part.return_value = []
+        mockedget_aphia_ids_by_name_part.return_value = []
 
         resp = self.client.get(self.grouped_url, {"name_part": "does-not-exist"})
 
@@ -538,7 +538,7 @@ class AnnotationSearchViewSetTests(APITestCase):
         self.assertEqual(resp.data, {"count": 0, "next": None, "previous": None, "results": [], "meta": {}})
 
     @patch("api.views.search.CachedWoRMSClient")
-    def test_get_descendant_aphia_ids_returns_empty_list_on_request_exception(self, mocked_client_cls: Mock) -> None:
+    def testget_descendant_aphia_ids_returns_empty_list_on_request_exception(self, mocked_client_cls: Mock) -> None:
         """Test descendant helper returns empty list when the WoRMS client raises RequestException.
 
         Args:
@@ -548,11 +548,11 @@ class AnnotationSearchViewSetTests(APITestCase):
         mocked_client.descendants_aphia_ids.side_effect = requests.RequestException()
 
         with self.assertRaises(requests.RequestException):
-            _get_descendant_aphia_ids([1001])
+            get_descendant_aphia_ids([1001])
         mocked_client.descendants_aphia_ids.assert_called_once_with([1001])
 
     @patch("api.views.search.CachedWoRMSClient")
-    def test_get_aphia_ids_by_name_part_returns_empty_dict_on_request_exception(self, mocked_client_cls: Mock) -> None:
+    def testget_aphia_ids_by_name_part_returns_empty_dict_on_request_exception(self, mocked_client_cls: Mock) -> None:
         """Test name-part helper returns empty dict when the WoRMS client raises RequestException.
 
         Args:
@@ -562,21 +562,21 @@ class AnnotationSearchViewSetTests(APITestCase):
         mocked_client.aphia_ids_by_name_part.side_effect = requests.RequestException()
 
         with self.assertRaises(requests.RequestException):
-            _get_aphia_ids_by_name_part("cod")
+            get_aphia_ids_by_name_part("cod")
         mocked_client.aphia_ids_by_name_part.assert_called_once_with("cod", combine_vernaculars=True, id_only=False)
 
     @patch("api.views.search.AnnotationSearchViewSet.paginator", new_callable=PropertyMock)
-    @patch("api.views.search._get_aphia_ids_by_name_part")
+    @patch("api.services.cached_worms_client.get_aphia_ids_by_name_part")
     def test_list_filters_by_name_part_with_no_pagination(
-        self, mocked_get_aphia_ids_by_name_part: Mock, mocked_paginator: Mock
+        self, mockedget_aphia_ids_by_name_part: Mock, mocked_paginator: Mock
     ) -> None:
         """Test listing search results using name_part lookup.
 
         Args:
-            mocked_get_aphia_ids_by_name_part (Mock): Mock of the _get_aphia_ids_by_name_part function.
+            mockedget_aphia_ids_by_name_part (Mock): Mock of the get_aphia_ids_by_name_part function.
             mocked_paginator (Mock): Mock of the paginator property.
         """
-        mocked_get_aphia_ids_by_name_part.return_value = {
+        mockedget_aphia_ids_by_name_part.return_value = {
             1001: {"aphia_id": 1001, "scientific_name": "Gadus morhua", "rank": "Species"}
         }
         fake_paginator = Mock()
@@ -643,14 +643,14 @@ class AnnotationSearchViewSetTests(APITestCase):
         self.assertEqual(resp.data["detail"], "mocked error")
         self.assertEqual(resp.data["code"], "not_found")
 
-    @patch("api.views.search._get_aphia_ids_info")
-    def test_list_filters_by_all_optional_query_params(self, mocked_get_aphia_ids_info: Mock) -> None:
+    @patch("api.services.cached_worms_client.get_aphia_ids_info")
+    def test_list_filters_by_all_optional_query_params(self, mockedget_aphia_ids_info: Mock) -> None:
         """Test listing search results filtered by all optional query parameters together.
 
         Args:
-            mocked_get_aphia_ids_info (Mock): Mock of the _get_aphia_ids_info function.
+            mockedget_aphia_ids_info (Mock): Mock of the get_aphia_ids_info function.
         """
-        mocked_get_aphia_ids_info.return_value = {
+        mockedget_aphia_ids_info.return_value = {
             1001: {"aphia_id": 1001, "scientific_name": "Gadus morhua", "rank": "Species"}
         }
         resp = self.client.get(
@@ -677,14 +677,14 @@ class AnnotationSearchViewSetTests(APITestCase):
             1001,
         )
 
-    @patch("api.views.search._get_aphia_ids_info")
-    def test_list_exclude_aphia_ids_filters_results(self, mocked_get_aphia_ids_info: Mock) -> None:
+    @patch("api.services.cached_worms_client.get_aphia_ids_info")
+    def test_list_exclude_aphia_ids_filters_results(self, mockedget_aphia_ids_info: Mock) -> None:
         """Test list excludes annotations matching exclude_aphia_ids[].
 
         Args:
-            mocked_get_aphia_ids_info (Mock): Mock of the _get_aphia_ids_info function.
+            mockedget_aphia_ids_info (Mock): Mock of the get_aphia_ids_info function.
         """
-        mocked_get_aphia_ids_info.return_value = {
+        mockedget_aphia_ids_info.return_value = {
             1001: {"aphia_id": 1001, "scientific_name": "Gadus morhua", "rank": "Species"},
             2002: {"aphia_id": 2002, "scientific_name": "Cancer pagurus", "rank": "Species"},
         }
@@ -700,10 +700,10 @@ class AnnotationSearchViewSetTests(APITestCase):
         self.assertEqual(resp.data["count"], 1)
         self.assertEqual(resp.data["results"][0]["label_aphia_id"], 2002)
 
-    @patch("api.views.search._get_aphia_ids_info")
-    def test_list_accepts_unbracketed_exclude_aphia_ids(self, mocked_get_aphia_ids_info: Mock) -> None:
+    @patch("api.services.cached_worms_client.get_aphia_ids_info")
+    def test_list_accepts_unbracketed_exclude_aphia_ids(self, mockedget_aphia_ids_info: Mock) -> None:
         """The legacy unbracketed exclusion parameter remains supported."""
-        mocked_get_aphia_ids_info.return_value = {
+        mockedget_aphia_ids_info.return_value = {
             1001: {"aphia_id": 1001, "scientific_name": "Gadus morhua", "rank": "Species"},
             2002: {"aphia_id": 2002, "scientific_name": "Cancer pagurus", "rank": "Species"},
         }
@@ -720,7 +720,7 @@ class AnnotationSearchViewSetTests(APITestCase):
         self.assertEqual(resp.data["count"], 1)
         self.assertEqual(resp.data["results"][0]["label_aphia_id"], 2002)
 
-    @patch("api.views.search._get_aphia_ids_by_name_part")
+    @patch("api.services.cached_worms_client.get_aphia_ids_by_name_part")
     def test_list_excludes_aphia_id_also_matching_name_part(self, mocked_lookup: Mock) -> None:
         """An exclusion wins when the same label also matches name_part."""
         mocked_lookup.return_value = {1001: {"aphia_id": 1001, "scientific_name": "Gadus morhua", "rank": "Species"}}
@@ -736,14 +736,14 @@ class AnnotationSearchViewSetTests(APITestCase):
         self.assertEqual(resp.status_code, status.HTTP_200_OK)
         self.assertEqual(resp.data["count"], 0)
 
-    @patch("api.views.search._get_aphia_ids_info")
-    def test_list_exclude_annotation_set_filters_results(self, mocked_get_aphia_ids_info: Mock) -> None:
+    @patch("api.services.cached_worms_client.get_aphia_ids_info")
+    def test_list_exclude_annotation_set_filters_results(self, mockedget_aphia_ids_info: Mock) -> None:
         """Test list excludes annotations matching exclude_annotation_set[].
 
         Args:
-            mocked_get_aphia_ids_info (Mock): Mock of the _get_aphia_ids_info function.
+            mockedget_aphia_ids_info (Mock): Mock of the get_aphia_ids_info function.
         """
-        mocked_get_aphia_ids_info.return_value = {
+        mockedget_aphia_ids_info.return_value = {
             1001: {"aphia_id": 1001, "scientific_name": "Gadus morhua", "rank": "Species"},
             2002: {"aphia_id": 2002, "scientific_name": "Cancer pagurus", "rank": "Species"},
         }
@@ -762,14 +762,14 @@ class AnnotationSearchViewSetTests(APITestCase):
             str(self.annotation_set_2.id),
         )
 
-    @patch("api.views.search._get_aphia_ids_info")
-    def test_list_exclude_image_set_filters_results(self, mocked_get_aphia_ids_info: Mock) -> None:
+    @patch("api.services.cached_worms_client.get_aphia_ids_info")
+    def test_list_exclude_image_set_filters_results(self, mockedget_aphia_ids_info: Mock) -> None:
         """Test list excludes annotations matching exclude_image_set[].
 
         Args:
-            mocked_get_aphia_ids_info (Mock): Mock of the _get_aphia_ids_info function.
+            mockedget_aphia_ids_info (Mock): Mock of the get_aphia_ids_info function.
         """
-        mocked_get_aphia_ids_info.return_value = {
+        mockedget_aphia_ids_info.return_value = {
             1001: {"aphia_id": 1001, "scientific_name": "Gadus morhua", "rank": "Species"},
             2002: {"aphia_id": 2002, "scientific_name": "Cancer pagurus", "rank": "Species"},
         }
@@ -1013,14 +1013,14 @@ class AnnotationSearchViewSetTests(APITestCase):
         self.assertEqual(str(result[0]), valid_id)
 
     @patch("api.views.search.CachedWoRMSClient")
-    def test_get_descendant_aphia_ids_success(self, mocked_client_cls: Mock) -> None:
+    def testget_descendant_aphia_ids_success(self, mocked_client_cls: Mock) -> None:
         """Descendant helper should map WoRMS response fields into API structure."""
         mocked_client = mocked_client_cls.return_value
         mocked_client.descendants_aphia_ids.return_value = [
             {"AphiaID": 123, "scientificname": "Species A", "rank": "Species"}
         ]
 
-        result = _get_descendant_aphia_ids([123])
+        result = get_descendant_aphia_ids([123])
 
         self.assertEqual(
             result,
@@ -1028,14 +1028,14 @@ class AnnotationSearchViewSetTests(APITestCase):
         )
 
     @patch("api.views.search.CachedWoRMSClient")
-    def test_get_aphia_ids_by_name_part_success(self, mocked_client_cls: Mock) -> None:
+    def testget_aphia_ids_by_name_part_success(self, mocked_client_cls: Mock) -> None:
         """Name-part helper should map WoRMS response fields into API structure."""
         mocked_client = mocked_client_cls.return_value
         mocked_client.aphia_ids_by_name_part.return_value = [
             {"aphia_id": 456, "scientific_name": "Species B", "rank": "Genus"}
         ]
 
-        result = _get_aphia_ids_by_name_part("spec")
+        result = get_aphia_ids_by_name_part("spec")
 
         self.assertEqual(
             result,
@@ -1043,7 +1043,7 @@ class AnnotationSearchViewSetTests(APITestCase):
         )
 
     @patch("api.views.search.CachedWoRMSClient")
-    def test_get_aphia_ids_info_success(self, mocked_client_cls: Mock) -> None:
+    def testget_aphia_ids_info_success(self, mocked_client_cls: Mock) -> None:
         """Taxa info helper should map WoRMS response fields into API structure."""
         mocked_client = mocked_client_cls.return_value
         mocked_client.get_taxa.return_value = [{"AphiaID": 789, "scientificname": "Species C", "rank": "Family"}]
@@ -1057,7 +1057,7 @@ class AnnotationSearchViewSetTests(APITestCase):
             {789: {"aphia_id": 789, "scientific_name": "Species C", "rank": "Family"}},
         )
 
-    @patch("api.views.search._get_aphia_ids_info", return_value={1001: {}, 2002: {}})
+    @patch("api.services.cached_worms_client.get_aphia_ids_info", return_value={1001: {}, 2002: {}})
     def test_group_pages_contain_complete_sets(self, mocked_info: Mock) -> None:
         """Page size counts complete groups even when a group has many rows."""
         extra = Annotation.objects.create(
@@ -1079,7 +1079,7 @@ class AnnotationSearchViewSetTests(APITestCase):
         group = next(group for group in groups if group["annotation_set_uuid"] == str(self.annotation_set_1.id))
         self.assertEqual([row["uuid"] for row in group["annotations"]], [self.annotation_1.id, extra.id])
 
-    @patch("api.views.search._get_aphia_ids_info", return_value={1001: {}})
+    @patch("api.services.cached_worms_client.get_aphia_ids_info", return_value={1001: {}})
     def test_disabling_pagination_preserves_envelope(self, mocked_info: Mock) -> None:
         """The item array never moves when pagination is disabled."""
         params = {"aphia_ids[]": [1001], "add_summary": "true"}

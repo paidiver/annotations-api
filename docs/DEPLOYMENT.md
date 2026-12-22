@@ -43,11 +43,20 @@ git push origin vX.X.X
 
 To deploy the application using Helm, follow the instructions in the [paidiver-annotations-api-helm repo](https://gitlab.com/nocacuk/BODC/server-config/kubernetes/paidiver-annotations-api-helm). You may need to have permissions to access the repository.
 
+The chart also deploys the [OBIS validator service](OBIS_VALIDATOR.md) when
+`obisValidator.enabled` is true. It is reachable only through a cluster-internal
+ClusterIP Service and has no Ingress route. The API receives the internal URL
+automatically; `api.env.obisValidatorUrl` can override it when the validator is
+managed separately.
+
 ## Docker images
 
 Docker images are published to:
 
 `ghcr.io/paidiver/annotations-api`
+
+The API uses normal version tags. The validator uses `obis-latest`, `obis-v*`,
+and `obis-<commit-sha>` tags in the same package.
 
 ### Latest image
 

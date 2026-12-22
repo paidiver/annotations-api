@@ -88,30 +88,73 @@ class ObisTableBuildError(ValueError):
     """Raised when source-record values cannot be transformed into OBIS rows."""
 
     def __init__(self, record_id: str, field: str, message: str) -> None:
+        """Initialize an error for a source record and field.
+
+        Args:
+            record_id: The identifier of the source record that failed.
+            field: The source field associated with the failure.
+            message: A human-readable description of the failure.
+        """
         self.record_id = record_id
         self.field = field
         super().__init__(message)
 
 
 def image_set_event_id(image_set_uuid: UUID | str) -> str:
-    """Return the parent Event identifier for an image set."""
+    """Return the parent Event identifier for an image set.
+
+    Args:
+        image_set_uuid: The UUID of the image set.
+
+    Returns:
+        A stable parent Event identifier for the image set.
+    """
     return str(image_set_uuid)
 
 
 def image_event_id(image_set_uuid: UUID | str, image_uuid: UUID | str) -> str:
-    """Return a stable child Event identifier for an image."""
+    """Return a stable child Event identifier for an image.
+
+    Args:
+        image_set_uuid: The UUID of the parent image set.
+        image_uuid: The UUID of the image.
+
+    Returns:
+        A stable child Event identifier for the image.
+    """
     return f"{image_set_uuid}:{image_uuid}"
 
 
 def occurrence_id(event_id: str, annotation_uuid: UUID | str) -> str:
-    """Return the stable Occurrence identifier for an annotation."""
+    """Return the stable Occurrence identifier for an annotation.
+
+    Args:
+        event_id: The stable Event identifier for the image.
+        annotation_uuid: The UUID of the annotation.
+
+    Returns:
+        A stable Occurrence identifier for the annotation.
+
+    Raises:
+        ValueError: The Event identifier is empty.
+    """
     if not event_id:
         raise ValueError("event_id must not be empty.")
     return f"{event_id}:{annotation_uuid}"
 
 
 def basis_of_record(human_or_machine: str) -> str:
-    """Map the annotation origin to a Darwin Core BasisOfRecord value."""
+    """Map the annotation origin to a Darwin Core BasisOfRecord value.
+
+    Args:
+        human_or_machine: The annotation origin, e.g. "human", "algorithm", or "combination".
+
+    Returns:
+        A Darwin Core BasisOfRecord value, e.g. "HumanObservation" or "MachineObservation".
+
+    Raises:
+        ValueError: The annotation origin is not supported.
+    """
     values = {
         "human": "HumanObservation",
         "algorithm": "MachineObservation",
@@ -127,7 +170,19 @@ def identification_verification_status(
     human_or_machine: str,
     has_human_reviewer: bool,
 ) -> str | None:
-    """Return the verification status when the source provides enough evidence."""
+    """Return the verification status when the source provides enough evidence.
+
+    Args:
+        human_or_machine: The annotation origin, e.g. "human", "algorithm", or "combination".
+        has_human_reviewer: True when a human reviewer has verified the annotation.
+
+    Returns:
+        A Darwin Core identificationVerificationStatus value, e.g. "ValidatedByHuman" or
+        "PredictedByMachine", or None when the status is unknown.
+
+    Raises:
+        ValueError: The annotation origin is not supported.
+    """
     basis_of_record(human_or_machine)
     if has_human_reviewer:
         return "ValidatedByHuman"
@@ -137,7 +192,17 @@ def identification_verification_status(
 
 
 def scientific_name_id(aphia_id: int | None) -> str | None:
-    """Convert an AphiaID to its WoRMS LSID, or return None when it is absent."""
+    """Convert an AphiaID to its WoRMS LSID, or return None when it is absent.
+
+    Args:
+        aphia_id: The AphiaID of the taxon, or None when it is unknown.
+
+    Returns:
+        The WoRMS LSID for the taxon, or None when the AphiaID is absent or invalid.
+
+    Raises:
+        ValueError: The AphiaID is not a positive integer.
+    """
     if aphia_id is None:
         return None
     if aphia_id <= 0:
@@ -146,7 +211,17 @@ def scientific_name_id(aphia_id: int | None) -> str | None:
 
 
 def depth_from_altitude(altitude_meters: float | None) -> float | None:
-    """Convert a below-sea-level camera Z-coordinate to positive-down depth."""
+    """Convert a below-sea-level camera Z-coordinate to positive-down depth.
+
+    Args:
+        altitude_meters: The camera altitude in meters, or None when it is unknown.
+
+    Returns:
+        The depth in meters below sea level, or None when the altitude is above sea level or unknown.
+
+    Raises:
+        ValueError: The altitude is not finite.
+    """
     if altitude_meters is None:
         return None
     if not math.isfinite(altitude_meters):
@@ -157,7 +232,18 @@ def depth_from_altitude(altitude_meters: float | None) -> float | None:
 
 
 def image_area_measurement(event_id: str, area_square_meters: float | None) -> MeasurementRow | None:
-    """Build an image-area eMoF row when an area value is available."""
+    """Build an image-area eMoF row when an area value is available.
+
+    Args:
+        event_id: The stable Event identifier for the image.
+        area_square_meters: The image area in square meters, or None when it is unknown.
+
+    Returns:
+        A MeasurementRow dictionary containing the image area, or None when the area is absent.
+
+    Raises:
+        ValueError: The area is negative or non-finite.
+    """
     if area_square_meters is None:
         return None
     value = _measurement_value(area_square_meters)
@@ -177,7 +263,19 @@ def annotation_dimension_measurement(
     occurrence_id_value: str,
     dimension_pixels: float | None,
 ) -> MeasurementRow | None:
-    """Build an annotation-dimension eMoF row when a dimension is available."""
+    """Build an annotation-dimension eMoF row when a dimension is available.
+
+    Args:
+        event_id: The stable Event identifier for the image.
+        occurrence_id_value: The stable Occurrence identifier for the annotation.
+        dimension_pixels: The annotation dimension in pixels, or None when it is unknown.
+
+    Returns:
+        A MeasurementRow dictionary containing the annotation dimension, or None when the dimension is absent.
+
+    Raises:
+        ValueError: The dimension is negative or non-finite.
+    """
     if dimension_pixels is None:
         return None
     value = _measurement_value(dimension_pixels)
@@ -193,7 +291,17 @@ def annotation_dimension_measurement(
 
 
 def build_obis_tables(annotations: QuerySet) -> ObisTables:
-    """Build the Event, Occurrence, and eMoF rows from filtered annotations."""
+    """Build the Event, Occurrence, and eMoF rows from filtered annotations.
+
+    Args:
+        annotations: A QuerySet of Annotation instances to export.
+
+    Returns:
+        An ObisTables dictionary containing the three row collections.
+
+    Raises:
+        ObisTableBuildError: One or more annotations or images are missing required metadata.
+    """
     rows = (
         annotations.select_related(
             "annotation_set",
@@ -242,7 +350,18 @@ def _append_annotation_rows(
     measurements: list[MeasurementRow],
     measured_image_ids: set[str],
 ) -> None:
-    """Map one annotation and its image into the accumulated archive tables."""
+    """Map one annotation and its image into the accumulated archive tables.
+
+    Args:
+        annotation: The Annotation instance to serialize.
+        events: A dictionary of Event rows keyed by eventID.
+        occurrences: A list of Occurrence rows to append to.
+        measurements: A list of eMoF rows to append to.
+        measured_image_ids: A set of image IDs that have already been measured.
+
+    Raises:
+        ObisTableBuildError: The annotation or its image is missing required metadata.
+    """
     image = annotation.image
     if image is None:
         raise ObisTableBuildError(
@@ -282,7 +401,15 @@ def _append_annotation_rows(
 
 
 def _image_set_event_row(image_set: ImageSet, event_id: str) -> EventRow:
-    """Build a parent Event row from image-set metadata."""
+    """Build a parent Event row from image-set metadata.
+
+    Args:
+        image_set: The ImageSet instance to serialize.
+        event_id: The stable Event identifier for the image set.
+
+    Returns:
+        An EventRow dictionary containing the serialized image-set metadata.
+    """
     depth = depth_from_altitude(image_set.altitude_meters)
     return {
         "eventID": event_id,
@@ -306,7 +433,16 @@ def _image_set_event_row(image_set: ImageSet, event_id: str) -> EventRow:
 
 
 def _image_event_row(image: Image, event_id: str, parent_event_id: str) -> EventRow:
-    """Build a child Event row from image-specific metadata."""
+    """Build a child Event row from image-specific metadata.
+
+    Args:
+        image: The Image instance to serialize.
+        event_id: The stable Event identifier for the image.
+        parent_event_id: The stable Event identifier for the parent image set.
+
+    Returns:
+        An EventRow dictionary containing the serialized image metadata.
+    """
     depth = depth_from_altitude(image.altitude_meters)
     return {
         "eventID": event_id,
@@ -330,7 +466,16 @@ def _image_event_row(image: Image, event_id: str, parent_event_id: str) -> Event
 
 
 def _occurrence_row(annotation: Annotation, event_id: str, record_id: str) -> OccurrenceRow:
-    """Build an Occurrence row from annotation, label, and provenance metadata."""
+    """Build an Occurrence row from annotation, label, and provenance metadata.
+
+    Args:
+        annotation: The Annotation instance to serialize.
+        event_id: The stable Event identifier for the image.
+        record_id: The stable Occurrence identifier for the annotation.
+
+    Returns:
+        An OccurrenceRow dictionary containing the serialized annotation metadata.
+    """
     identifier = annotation.human_reviewer or annotation.creator
     return {
         "eventID": event_id,
@@ -355,7 +500,14 @@ def _occurrence_row(annotation: Annotation, event_id: str, record_id: str) -> Oc
 
 
 def _event_remarks(image_set: ImageSet) -> str | None:
-    """Format available set-level project and annotation context as event remarks."""
+    """Format available set-level project and annotation context as event remarks.
+
+    Args:
+        image_set: The ImageSet instance whose project and context are to be serialized.
+
+    Returns:
+        A string containing the project and context metadata separated by '; ', or None when there are no valid values.
+    """
     project = image_set.project
     context = image_set.context
     return _join_labeled_values(
@@ -370,7 +522,14 @@ def _event_remarks(image_set: ImageSet) -> str | None:
 
 
 def _sampling_protocol(image_set: ImageSet) -> str | None:
-    """Format the available image-set acquisition and deployment metadata."""
+    """Format the available image-set acquisition and deployment metadata.
+
+    Args:
+        image_set: The ImageSet instance whose sampling protocol is to be serialized.
+
+    Returns:
+        A string containing the sampling protocol metadata separated by '; ', or None when there are no valid values.
+    """
     settings = image_set.acquisition_settings
     settings_value = json.dumps(settings, sort_keys=True) if settings is not None else None
     platform = _named_uri(image_set.platform)
@@ -387,7 +546,14 @@ def _sampling_protocol(image_set: ImageSet) -> str | None:
 
 
 def _image_set_footprint(image_set: ImageSet) -> str | None:
-    """Create a WKT bounding rectangle when all four bounds are finite and ordered."""
+    """Create a WKT bounding rectangle when all four bounds are finite and ordered.
+
+    Args:
+        image_set: The ImageSet instance whose bounding rectangle is to be serialized.
+
+    Returns:
+        A WKT POLYGON string representing the bounding rectangle, or None when any bound is missing, non-finite, or inverted.
+    """
     min_longitude = image_set.min_longitude_degrees
     min_latitude = image_set.min_latitude_degrees
     max_longitude = image_set.max_longitude_degrees
@@ -409,7 +575,14 @@ def _image_set_footprint(image_set: ImageSet) -> str | None:
 
 
 def _named_uri(value: object | None) -> str | None:
-    """Format an optional named-URI model instance for a metadata value."""
+    """Format an optional named-URI model instance for a metadata value.
+
+    Args:
+        value: The named-URI model instance to format, or None.
+
+    Returns:
+        A string containing the named-URI components separated by '; ', or None if the value is None or has no valid components.
+    """
     if value is None:
         return None
     name = getattr(value, "name", None)
@@ -418,13 +591,27 @@ def _named_uri(value: object | None) -> str | None:
 
 
 def _join_labeled_values(values: list[tuple[str, object | None]]) -> str | None:
-    """Join non-empty metadata values as semicolon-separated labeled components."""
+    """Join non-empty metadata values as semicolon-separated labeled components.
+
+    Args:
+        values: A list of (label, value) pairs to join.
+
+    Returns:
+        A string containing the non-empty labeled values separated by '; ', or None when there are no valid values.
+    """
     components = [f"{label}: {value}" for label, value in values if value is not None and value != ""]
     return "; ".join(components) or None
 
 
 def _identification_references(annotation: Annotation) -> str | None:
-    """Serialize label catalogue and registered model provenance references."""
+    """Serialize label catalogue and registered model provenance references.
+
+    Args:
+        annotation: The Annotation instance whose identification references are to be serialized.
+
+    Returns:
+        A string containing the identification references separated by '|', or None if there are no valid references.
+    """
     references = []
     catalogue = annotation.label.label_set.catalogue
     if catalogue:
@@ -449,7 +636,14 @@ def _identification_references(annotation: Annotation) -> str | None:
 
 
 def _related_material_references(annotation: Annotation) -> str | None:
-    """Serialize annotation-set related-material URIs without empty or duplicate values."""
+    """Serialize annotation-set related-material URIs without empty or duplicate values.
+
+    Args:
+        annotation: The Annotation instance whose related materials are to be serialized.
+
+    Returns:
+        A string containing the related-material URIs separated by '|', or None if there are no valid URIs.
+    """
     references = []
     for material in annotation.annotation_set.related_materials.all():
         if material.uri and material.uri not in references:
@@ -458,7 +652,17 @@ def _related_material_references(annotation: Annotation) -> str | None:
 
 
 def _measurement_value(value: float) -> float:
-    """Validate a non-negative finite measurement and return it as a float."""
+    """Validate a non-negative finite measurement and return it as a float.
+
+    Args:
+        value: The measurement value to validate.
+
+    Returns:
+        The validated measurement value as a float.
+
+    Raises:
+        ValueError: The measurement value is not finite or is negative.
+    """
     if not math.isfinite(value):
         raise ValueError("Measurement values must be finite.")
     if value < 0:

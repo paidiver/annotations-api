@@ -6,7 +6,7 @@ from unittest.mock import Mock, patch
 
 from django.test import SimpleTestCase, override_settings
 
-from api.services.obis_validator_client import InvalidObisArchive, validate_obis_archive
+from api.services.obis.validator_client import InvalidObisArchive, validate_obis_archive
 
 
 def _archive_bytes(*, include_meta: bool = True) -> bytes:

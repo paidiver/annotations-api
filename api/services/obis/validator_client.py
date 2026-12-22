@@ -15,7 +15,18 @@ class InvalidObisArchive(ValueError):
 
 
 def validate_obis_archive(archive: bytes) -> dict[str, Any]:
-    """Validate an archive locally, then submit it to the obistools service."""
+    """Validate an archive locally, then submit it to the obistools service.
+
+    Args:
+        archive: Raw bytes of a ZIP file containing Darwin Core Archive tables.
+
+    Returns:
+        A JSON-decoded report from the obistools validator.
+
+    Raises:
+        InvalidObisArchive: The archive is unsafe, malformed, or incomplete.
+        requests.RequestException: The validator service returned an error.
+    """
     _validate_zip_upload(archive)
     response = requests.post(
         f"{settings.OBIS_VALIDATOR_URL.rstrip('/')}/validate",
@@ -34,7 +45,14 @@ def validate_obis_archive(archive: bytes) -> dict[str, Any]:
 
 
 def _validate_zip_upload(archive: bytes) -> None:
-    """Reject oversized, malformed, unsafe, or incomplete ZIP uploads."""
+    """Reject oversized, malformed, unsafe, or incomplete ZIP uploads.
+
+    Args:
+        archive: Raw bytes of a ZIP file containing Darwin Core Archive tables.
+
+    Raises:
+        InvalidObisArchive: The archive is unsafe, malformed, or incomplete.
+    """
     if not archive:
         raise InvalidObisArchive("The uploaded archive is empty.")
     if len(archive) > settings.OBIS_VALIDATOR_MAX_UPLOAD_BYTES:

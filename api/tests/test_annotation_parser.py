@@ -5,7 +5,7 @@ from uuid import UUID
 
 import pandas as pd
 
-from api.utils.annotations_parser import (
+from api.services.ingest.annotations_parser import (
     SpreadsheetValue,
     parse_annotation_data,
     parse_annotation_models,

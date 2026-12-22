@@ -8,8 +8,8 @@ from django.urls import reverse
 from rest_framework.test import APIRequestFactory, force_authenticate
 
 from api.responses import ProblemDetailsMiddleware
-from api.services.obis_archive import ObisArchiveValidationError
-from api.services.obis_export import ObisTableBuildError
+from api.services.obis.archive import ObisArchiveValidationError
+from api.services.obis.export import ObisTableBuildError
 from api.views.search import AnnotationSearchViewSet
 
 

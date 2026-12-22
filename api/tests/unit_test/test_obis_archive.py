@@ -10,12 +10,12 @@ from xml.etree import ElementTree
 
 from django.test import SimpleTestCase
 
-from api.services.obis_archive import (
+from api.services.obis.archive import (
     ObisArchiveValidationError,
     build_obis_archive,
     validate_obis_tables,
 )
-from api.services.obis_export import ObisTables
+from api.services.obis.export import ObisTables
 
 
 class ObisArchiveTests(SimpleTestCase):

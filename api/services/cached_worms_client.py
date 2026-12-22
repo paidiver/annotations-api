@@ -138,3 +138,70 @@ class CachedWoRMSClient:
             return []
         aphia_ids = [str(aphia_id) for aphia_id in aphia_ids]
         return self._get(f"/taxa/?aphia_ids[]={"&aphia_ids[]=".join(aphia_ids)}")
+
+
+
+def get_descendant_aphia_ids(aphia_ids: list[int]) -> dict[dict]:
+    """Get descendant AphiaIDs for a list of AphiaIDs.
+
+    Args:
+        aphia_ids (list[int]): List of AphiaIDs to get descendants for.
+
+    Returns:
+        dict[dict]: A dictionary mapping AphiaIDs to their details.
+    """
+    client = CachedWoRMSClient()
+    return_dict = {}
+    details_list = client.descendants_aphia_ids(aphia_ids) or []
+    for detail in details_list:
+        return_dict[detail["AphiaID"]] = {
+            "aphia_id": detail["AphiaID"],
+            "scientific_name": detail["scientificname"],
+            "rank": detail["rank"],
+        }
+    return return_dict
+
+
+
+def get_aphia_ids_by_name_part(name_part: str) -> dict[dict]:
+    """Get AphiaIDs for a given name part.
+
+    Args:
+        name_part (str): The name part to search for.
+
+    Returns:
+        dict[dict] | None: A dictionary mapping AphiaIDs to their details.
+    """
+    client = CachedWoRMSClient()
+    return_dict = {}
+    details_list = client.aphia_ids_by_name_part(name_part, combine_vernaculars=True, id_only=False) or []
+    for detail in details_list:
+        return_dict[detail["aphia_id"]] = {
+            "aphia_id": detail["aphia_id"],
+            "scientific_name": detail["scientific_name"],
+            "rank": detail["rank"],
+        }
+    return return_dict
+
+
+def get_aphia_ids_info(aphia_ids: list[int]) -> dict[dict]:
+    """Get aphia IDs and their details from the WoRMS API.
+
+    Args:
+        aphia_ids (list[int]): List of AphiaIDs to get scientific names for.
+
+    Returns:
+        dict[dict]: A dictionary mapping AphiaIDs to their details, including scientific names.
+    """
+    if not aphia_ids:
+        return {}
+    client = CachedWoRMSClient()
+    return_dict = {}
+    details_list = client.get_taxa(aphia_ids) or []
+    for detail in details_list:
+        return_dict[detail["AphiaID"]] = {
+            "aphia_id": detail["AphiaID"],
+            "scientific_name": detail["scientificname"],
+            "rank": detail["rank"],
+        }
+    return return_dict

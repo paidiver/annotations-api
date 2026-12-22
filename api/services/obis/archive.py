@@ -12,7 +12,7 @@ from datetime import date, datetime, timezone
 from typing import Final, Literal, TypedDict
 from xml.etree import ElementTree
 
-from api.services.obis_export import ObisTables
+from api.services.obis.export import ObisTables
 
 TableName = Literal["event", "occurrence", "extendedmeasurementorfact"]
 TableRow = Mapping[str, object]
@@ -150,6 +150,11 @@ class ObisArchiveValidationError(ValueError):
     """Raised when validation prevents an archive from being generated."""
 
     def __init__(self, report: ValidationReport) -> None:
+        """Initialize the error with its validation report.
+
+        Args:
+            report: The report containing the blocking validation errors.
+        """
         self.report = report
         super().__init__("The OBIS archive contains blocking validation errors.")
 
@@ -158,6 +163,7 @@ class _IssueCollector:
     """Collect structured validation findings."""
 
     def __init__(self) -> None:
+        """Initialize an empty finding collection."""
         self.items: list[ValidationIssue] = []
 
     def add(
@@ -167,7 +173,14 @@ class _IssueCollector:
         field: str,
         finding: tuple[str, str],
     ) -> None:
-        """Append one validation finding."""
+        """Append one validation finding.
+
+        Args:
+            table: The table containing the finding.
+            record_id: The affected record identifier, when available.
+            field: The affected field or table marker.
+            finding: The machine-readable code and human-readable message.
+        """
         code, message = finding
         self.items.append(
             {
@@ -181,7 +194,14 @@ class _IssueCollector:
 
 
 def validate_obis_tables(tables: ObisTables) -> ValidationReport:
-    """Validate required values and links across the three OBIS tables."""
+    """Validate required values and links across the three OBIS tables.
+
+    Args:
+        tables: The Event, Occurrence, and eMoF rows to validate.
+
+    Returns:
+        A structured report containing validation findings and record counts.
+    """
     errors = _IssueCollector()
     warnings = _IssueCollector()
     table_rows: dict[TableName, Sequence[TableRow]] = {table: tables.get(table, []) for table in _TABLE_FIELDS}
@@ -221,7 +241,13 @@ def _validate_required_values(
     table_rows: Mapping[TableName, Sequence[TableRow]],
     errors: _IssueCollector,
 ) -> None:
-    """Check that every table and required field is present."""
+    """Check that every table and required field is present.
+
+    Args:
+        tables: The original OBIS table mapping.
+        table_rows: Rows normalized for each required table.
+        errors: The collector to which validation errors are added.
+    """
     for table, rows in table_rows.items():
         if table not in tables:
             errors.add(
@@ -252,7 +278,15 @@ def _validate_event_rows(
     rows: Sequence[TableRow],
     errors: _IssueCollector,
 ) -> dict[str, TableRow]:
-    """Validate Event values and return the unique Event lookup."""
+    """Validate Event values and return the unique Event lookup.
+
+    Args:
+        rows: Event rows to validate.
+        errors: The collector to which validation errors are added.
+
+    Returns:
+        Event rows keyed by their unique event identifiers.
+    """
     event_ids: dict[str, TableRow] = {}
     for row in rows:
         record_id = _record_id("event", row)
@@ -275,7 +309,13 @@ def _validate_event_parent_links(
     event_ids: Mapping[str, TableRow],
     errors: _IssueCollector,
 ) -> None:
-    """Check that each parentEventID resolves and is not self-referential."""
+    """Check that each parentEventID resolves and is not self-referential.
+
+    Args:
+        rows: Event rows to validate.
+        event_ids: Event rows keyed by their identifiers.
+        errors: The collector to which validation errors are added.
+    """
     for row in rows:
         parent_id = _text_value(row.get("parentEventID"))
         if not parent_id:
@@ -305,7 +345,16 @@ def _validate_occurrence_rows(
     errors: _IssueCollector,
     warnings: _IssueCollector,
 ) -> dict[str, TableRow]:
-    """Validate Occurrence values and return the unique Occurrence lookup."""
+    """Validate Occurrence values and return the unique Occurrence lookup.
+
+    Args:
+        rows: Occurrence rows to validate.
+        errors: The collector to which validation errors are added.
+        warnings: The collector to which validation warnings are added.
+
+    Returns:
+        Occurrence rows keyed by their unique occurrence identifiers.
+    """
     occurrence_ids: dict[str, TableRow] = {}
     for row in rows:
         record_id = _record_id("occurrence", row)
@@ -338,7 +387,13 @@ def _validate_occurrence_event_links(
     event_ids: Mapping[str, TableRow],
     errors: _IssueCollector,
 ) -> None:
-    """Ensure every Occurrence references an image-level Event."""
+    """Ensure every Occurrence references an image-level Event.
+
+    Args:
+        rows: Occurrence rows to validate.
+        event_ids: Event rows keyed by their identifiers.
+        errors: The collector to which validation errors are added.
+    """
     for row in rows:
         event_id = _text_value(row.get("eventID"))
         if not event_id:
@@ -378,7 +433,16 @@ def _inherited_event_value(
     event_ids: Mapping[str, TableRow],
     field: str,
 ) -> object | None:
-    """Resolve an Event value through its parent hierarchy without looping."""
+    """Resolve an Event value through its parent hierarchy without looping.
+
+    Args:
+        event: The Event row at which to start the lookup.
+        event_ids: Event rows keyed by their identifiers.
+        field: The field whose inherited value should be resolved.
+
+    Returns:
+        The first populated field value, or None if no value can be resolved.
+    """
     current = event
     visited: set[str] = set()
     while True:
@@ -400,7 +464,12 @@ def _validate_measurement_rows(
     rows: Sequence[TableRow],
     errors: _IssueCollector,
 ) -> None:
-    """Validate the numeric value and unit mapping of every eMoF row."""
+    """Validate the numeric value and unit mapping of every eMoF row.
+
+    Args:
+        rows: eMoF rows to validate.
+        errors: The collector to which validation errors are added.
+    """
     for row in rows:
         _validate_measurement(row, _record_id("extendedmeasurementorfact", row), errors)
 
@@ -411,7 +480,14 @@ def _validate_measurement_links(
     occurrence_ids: Mapping[str, TableRow],
     errors: _IssueCollector,
 ) -> None:
-    """Ensure eMoF references resolve and occurrence measurements share an Event."""
+    """Ensure eMoF references resolve and occurrence measurements share an Event.
+
+    Args:
+        rows: eMoF rows to validate.
+        event_ids: Event rows keyed by their identifiers.
+        occurrence_ids: Occurrence rows keyed by their identifiers.
+        errors: The collector to which validation errors are added.
+    """
     for row in rows:
         record_id = _record_id("extendedmeasurementorfact", row)
         event_id = _text_value(row.get("eventID"))
@@ -448,7 +524,17 @@ def _validate_measurement_links(
 
 
 def build_obis_archive(tables: ObisTables) -> tuple[bytes, ValidationReport]:
-    """Validate tables and return a DwC-A ZIP with its validation report."""
+    """Validate tables and return a DwC-A ZIP with its validation report.
+
+    Args:
+        tables: The Event, Occurrence, and eMoF rows to serialize.
+
+    Returns:
+        The ZIP archive bytes and their successful validation report.
+
+    Raises:
+        ObisArchiveValidationError: The supplied tables contain blocking errors.
+    """
     report = validate_obis_tables(tables)
     if not report["valid"]:
         raise ObisArchiveValidationError(report)
@@ -470,7 +556,13 @@ def _validate_event(
     record_id: str | None,
     errors: _IssueCollector,
 ) -> None:
-    """Validate Event coordinates, dates, depth, and uncertainty."""
+    """Validate Event coordinates, dates, depth, and uncertainty.
+
+    Args:
+        row: The Event row to validate.
+        record_id: The Event identifier, when available.
+        errors: The collector to which validation errors are added.
+    """
     _validate_event_date(row, record_id, errors)
     _validate_event_coordinates(row, record_id, errors)
     _validate_event_depth(row, record_id, errors)
@@ -482,7 +574,13 @@ def _validate_event_date(
     record_id: str | None,
     errors: _IssueCollector,
 ) -> None:
-    """Validate an Event date as an ISO date or date/time."""
+    """Validate an Event date as an ISO date or date/time.
+
+    Args:
+        row: The Event row to validate.
+        record_id: The Event identifier, when available.
+        errors: The collector to which validation errors are added.
+    """
     event_date = row.get("eventDate")
     if _has_value(event_date) and not _is_iso_date(event_date):
         errors.add(
@@ -498,7 +596,13 @@ def _validate_event_coordinates(
     record_id: str | None,
     errors: _IssueCollector,
 ) -> None:
-    """Validate latitude and longitude ranges."""
+    """Validate latitude and longitude ranges.
+
+    Args:
+        row: The Event row to validate.
+        record_id: The Event identifier, when available.
+        errors: The collector to which validation errors are added.
+    """
     for field, minimum, maximum in (
         ("decimalLatitude", -90.0, 90.0),
         ("decimalLongitude", -180.0, 180.0),
@@ -524,7 +628,13 @@ def _validate_event_depth(
     record_id: str | None,
     errors: _IssueCollector,
 ) -> None:
-    """Validate non-negative depth values and their range."""
+    """Validate non-negative depth values and their range.
+
+    Args:
+        row: The Event row to validate.
+        record_id: The Event identifier, when available.
+        errors: The collector to which validation errors are added.
+    """
     minimum_depth = _validate_depth_value(row.get("minimumDepthInMeters"), "minimumDepthInMeters", record_id, errors)
     maximum_depth = _validate_depth_value(row.get("maximumDepthInMeters"), "maximumDepthInMeters", record_id, errors)
     if minimum_depth is not None and maximum_depth is not None and minimum_depth > maximum_depth:
@@ -542,7 +652,17 @@ def _validate_depth_value(
     record_id: str | None,
     errors: _IssueCollector,
 ) -> float | None:
-    """Return a valid depth value or add a validation error."""
+    """Return a valid depth value or add a validation error.
+
+    Args:
+        value: The candidate depth value.
+        field: The Darwin Core depth field name.
+        record_id: The Event identifier, when available.
+        errors: The collector to which validation errors are added.
+
+    Returns:
+        The finite non-negative depth, or None when absent or invalid.
+    """
     if not _has_value(value):
         return None
     number = _numeric_value(value)
@@ -562,7 +682,13 @@ def _validate_event_uncertainty(
     record_id: str | None,
     errors: _IssueCollector,
 ) -> None:
-    """Validate optional coordinate uncertainty when present."""
+    """Validate optional coordinate uncertainty when present.
+
+    Args:
+        row: The Event row to validate.
+        record_id: The Event identifier, when available.
+        errors: The collector to which validation errors are added.
+    """
     uncertainty = row.get("coordinateUncertaintyInMeters")
     if _has_value(uncertainty):
         number = _numeric_value(uncertainty)
@@ -583,7 +709,13 @@ def _validate_occurrence(
     record_id: str | None,
     errors: _IssueCollector,
 ) -> None:
-    """Validate Darwin Core controlled fields on an Occurrence row."""
+    """Validate Darwin Core controlled fields on an Occurrence row.
+
+    Args:
+        row: The Occurrence row to validate.
+        record_id: The Occurrence identifier, when available.
+        errors: The collector to which validation errors are added.
+    """
     basis = row.get("basisOfRecord")
     if _has_value(basis) and (not isinstance(basis, str) or basis not in _BASIS_OF_RECORD):
         errors.add(
@@ -607,7 +739,13 @@ def _validate_measurement(
     record_id: str | None,
     errors: _IssueCollector,
 ) -> None:
-    """Validate numeric eMoF values and the agreed type/unit pairings."""
+    """Validate numeric eMoF values and the agreed type/unit pairings.
+
+    Args:
+        row: The eMoF row to validate.
+        record_id: The associated record identifier, when available.
+        errors: The collector to which validation errors are added.
+    """
     value = row.get("measurementValue")
     if _has_value(value):
         number = _numeric_value(value)
@@ -646,7 +784,15 @@ def _validate_measurement(
 
 
 def _csv_content(table_rows: Sequence[TableRow], fields: tuple[str, ...]) -> str:
-    """Serialize a table with a stable header and RFC 4180-compatible quoting."""
+    """Serialize a table with a stable header and RFC 4180-compatible quoting.
+
+    Args:
+        table_rows: Rows to serialize.
+        fields: Ordered field names for the header and row values.
+
+    Returns:
+        The serialized CSV text.
+    """
     buffer = io.StringIO(newline="")
     writer = csv.writer(buffer, lineterminator="\n")
     writer.writerow(fields)
@@ -656,7 +802,11 @@ def _csv_content(table_rows: Sequence[TableRow], fields: tuple[str, ...]) -> str
 
 
 def _meta_xml() -> str:
-    """Describe the Event core and its Occurrence and OBIS eMoF extensions."""
+    """Describe the Event core and its Occurrence and OBIS eMoF extensions.
+
+    Returns:
+        The Darwin Core Archive metadata XML.
+    """
     xsi = "http://www.w3.org/2001/XMLSchema-instance"
     ElementTree.register_namespace("", _DWCTEXT)
     ElementTree.register_namespace("xsi", xsi)
@@ -694,7 +844,17 @@ def _table_element(
     row_type: str,
     filename: str,
 ) -> ElementTree.Element:
-    """Add a core/extension table declaration and its CSV settings."""
+    """Add a core/extension table declaration and its CSV settings.
+
+    Args:
+        root: The archive element to which the declaration is added.
+        element_name: The declaration element name, such as core or extension.
+        row_type: The URI identifying the row type.
+        filename: The table's CSV filename.
+
+    Returns:
+        The newly created table declaration element.
+    """
     table = ElementTree.SubElement(
         root,
         f"{{{_DWCTEXT}}}{element_name}",
@@ -719,7 +879,14 @@ def _add_fields(
     *,
     start: int = 0,
 ) -> None:
-    """Map table columns to their Darwin Core or OBIS terms."""
+    """Map table columns to their Darwin Core or OBIS terms.
+
+    Args:
+        table: The table declaration to update.
+        fields: Ordered field names in the CSV table.
+        terms: Term URIs keyed by field name.
+        start: The first field index to include.
+    """
     for index, field in enumerate(fields[start:], start=start):
         term = terms.get(field)
         if term is not None:
@@ -731,7 +898,15 @@ def _add_fields(
 
 
 def _record_id(table: TableName, row: TableRow) -> str | None:
-    """Return the most useful source identifier for a validation issue."""
+    """Return the most useful source identifier for a validation issue.
+
+    Args:
+        table: The table containing the row.
+        row: The row for which an identifier is needed.
+
+    Returns:
+        The row's preferred identifier, or None when it has no usable identifier.
+    """
     if table == "event":
         field = "eventID"
     elif table == "occurrence":
@@ -742,12 +917,26 @@ def _record_id(table: TableName, row: TableRow) -> str | None:
 
 
 def _has_value(value: object) -> bool:
-    """Return whether a value is present and not an empty string."""
+    """Return whether a value is present and not an empty string.
+
+    Args:
+        value: The value to inspect.
+
+    Returns:
+        True when the value is present; otherwise False.
+    """
     return value is not None and not (isinstance(value, str) and not value.strip())
 
 
 def _text_value(value: object) -> str | None:
-    """Return a stripped non-empty string value."""
+    """Return a stripped non-empty string value.
+
+    Args:
+        value: The candidate string value.
+
+    Returns:
+        The stripped string, or None when the value is not usable text.
+    """
     if not isinstance(value, str):
         return None
     stripped = value.strip()
@@ -755,7 +944,14 @@ def _text_value(value: object) -> str | None:
 
 
 def _numeric_value(value: object) -> float | None:
-    """Convert supported numeric values while rejecting booleans and non-finite data."""
+    """Convert supported numeric values while rejecting booleans and non-finite data.
+
+    Args:
+        value: The candidate numeric value.
+
+    Returns:
+        A finite float, or None when the value is unsupported or non-finite.
+    """
     if isinstance(value, bool) or not isinstance(value, int | float):
         return None
     try:
@@ -766,7 +962,14 @@ def _numeric_value(value: object) -> float | None:
 
 
 def _is_iso_date(value: object) -> bool:
-    """Check that the value is a date/datetime or parseable ISO 8601 text."""
+    """Check that the value is a date/datetime or parseable ISO 8601 text.
+
+    Args:
+        value: The candidate date value.
+
+    Returns:
+        True when the value is a supported ISO date or date/time; otherwise False.
+    """
     if isinstance(value, datetime | date):
         return True
     if not isinstance(value, str):
@@ -782,7 +985,14 @@ def _is_iso_date(value: object) -> bool:
 
 
 def _csv_value(value: object) -> str:
-    """Convert values to CSV text using OBIS-compatible date formats."""
+    """Convert values to CSV text using OBIS-compatible date formats.
+
+    Args:
+        value: The value to serialize.
+
+    Returns:
+        The value formatted for an OBIS CSV cell.
+    """
     if value is None:
         return ""
 

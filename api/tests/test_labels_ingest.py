@@ -8,7 +8,7 @@ from rest_framework import serializers
 from api.factories.label import LabelFactory
 from api.factories.label_set import LabelSetFactory
 from api.models import Label, LabelSet
-from api.utils.labels_ingest import ingest_label_data
+from api.services.ingest.labels_ingest import ingest_label_data
 
 
 def make_label(

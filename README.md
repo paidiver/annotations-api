@@ -12,6 +12,7 @@ The API stores image sets, annotation sets, images, annotations, labels, and the
 
 * [API examples](docs/API_EXAMPLES.md)
 * [Deployment guide](docs/DEPLOYMENT.md)
+* [OBIS validator service](docs/OBIS_VALIDATOR.md)
 * [Database schema](https://paidiver.github.io/annotations-api/database/)
 
 ## Requirements
@@ -41,6 +42,7 @@ The API stores image sets, annotation sets, images, annotations, labels, and the
 │       └── wait-for-it.sh
 ├── deployment/
 │   └── charts/api/       # Helm chart
+├── obis-validator-service/ # Internal obistools validation service
 ├── manage.py
 ├── pyproject.toml      # Project metadata & dependencies (uv)
 ├── uv.lock         # Locked dependency versions
@@ -64,6 +66,14 @@ Key points:
 ### Database Schema
 
 For detailed information about the database, see the [database documentation](https://paidiver.github.io/annotations-api/database/), which is generated automatically using SchemaSpy.
+
+### OBIS validator service
+
+A separate internal microservice runs official `obistools` checks for Darwin
+Core Archives submitted to the authenticated OBIS validation endpoint. The
+Django API is its only application-facing caller; the service is not exposed
+through the public Ingress. See the [OBIS validator documentation](docs/OBIS_VALIDATOR.md)
+for its endpoints, safety limits, and deployment configuration.
 
 ### Deployment
 
@@ -100,6 +110,7 @@ DJANGO_CORS_ALLOW_ALL=1 # Allow all CORS origins (set to 0 in production)
 WORMS_API_BASE_URL=https://marinespecies.org/rest # Base URL for the WoRMS API
 CACHED_WORMS_API_BASE_URL=https://worms-cache.paidiver.site/api # Base URL for the cached WoRMS API (can point to local instance if needed)
 CACHED_WORMS_API_TOKEN=mysecrettoken # Token for authenticating with the cached WoRMS API
+OBIS_VALIDATOR_URL=http://obis-validator:8080 # Internal OBIS validator service URL
 ```
 
 2. Build and run the stack
@@ -121,6 +132,7 @@ This will:
 * Start PostgreSQL/PostGIS
 * Run Django migrations
 * Start the Django development server
+* Start the internal OBIS validator service
 
 3. Test the API
 

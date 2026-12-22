@@ -5,7 +5,7 @@ from uuid import UUID
 
 import pandas as pd
 
-from api.utils.labels_parser import parse_label_set_metadata, parse_labels
+from api.services.ingest.labels_parser import parse_label_set_metadata, parse_labels
 
 LABEL_UUID = UUID("e90a8bd7-5706-4ee0-bc9a-f36e5caf8216")
 

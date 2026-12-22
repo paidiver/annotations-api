@@ -24,20 +24,22 @@ from api.models.image_set import ImageSet
 from api.renderers import ZipRenderer
 from api.responses import collection_response
 from api.serializers.search import (
-    AnnotationExportData,
     GroupedSearchResultRow,
-    ObisArchiveUpload,
-    ObisValidationErrorResponse,
     PaginatedSearchResult,
 )
-from api.services.cached_worms_client import CachedWoRMSClient
-from api.services.obis_archive import (
+from api.serializers.export import (
+    AnnotationExportData,
+    ObisArchiveUpload,
+    ObisValidationErrorResponse,
+)
+from api.services.cached_worms_client import CachedWoRMSClient, get_aphia_ids_by_name_part, get_aphia_ids_info, get_descendant_aphia_ids
+from api.services.obis.archive import (
     ObisArchiveValidationError,
     ValidationReport,
     build_obis_archive,
 )
-from api.services.obis_export import ObisTableBuildError, build_obis_tables
-from api.services.obis_validator_client import InvalidObisArchive, validate_obis_archive
+from api.services.obis.export import ObisTableBuildError, build_obis_tables
+from api.services.obis.validator_client import InvalidObisArchive, validate_obis_archive
 
 MIN_CHARS_FOR_PARTIAL_MATCH = 3
 
@@ -520,7 +522,15 @@ class AnnotationSearchViewSet(GenericViewSet):
         return Annotation.objects.filter(filters)
 
     def _apply_search_ordering(self, queryset: QuerySet, request: Request) -> QuerySet:
-        """Order annotation rows by a validated field, with stable ties for pagination."""
+        """Order annotation rows by a validated field, with stable ties for pagination.
+
+        Args:
+            queryset (QuerySet): A filtered queryset of Annotation rows.
+            request (Request): The incoming HTTP request containing the order_by query parameter.
+
+        Returns:
+            QuerySet: An ordered queryset of Annotation rows.
+        """
         order_by = request.query_params.get("order_by")
         if order_by is None:
             return queryset
@@ -942,12 +952,12 @@ class AnnotationSearchViewSet(GenericViewSet):
         an error.
         """
         aphia_ids = self._get_aphia_ids_from_query(request, "aphia_ids[]")
-        aphia_ids_info = _get_aphia_ids_info(aphia_ids)
+        aphia_ids_info = get_aphia_ids_info(aphia_ids)
         name_part = request.query_params.get("name_part")
         include_descendants = request.query_params.get("include_descendants", "false").lower() == "true"
         if name_part:
             name_part = name_part.strip()
-            aphia_ids_info.update(_get_aphia_ids_by_name_part(name_part) or {})
+            aphia_ids_info.update(get_aphia_ids_by_name_part(name_part) or {})
 
         if not aphia_ids_info:
             return (
@@ -960,20 +970,36 @@ class AnnotationSearchViewSet(GenericViewSet):
             )
 
         if include_descendants:
-            descendant_ids_info = _get_descendant_aphia_ids(aphia_ids) or {}
+            descendant_ids_info = get_descendant_aphia_ids(aphia_ids) or {}
             aphia_ids_info.update(descendant_ids_info)
 
         return aphia_ids_info
 
     def _get_float_query_param(self, request: Request, name: str) -> float | None:
-        """Extract a float query parameter."""
+        """Extract a float query parameter.
+
+        Args:
+            request (Request): The incoming HTTP request.
+            name (str): The name of the query parameter to extract.
+
+        Returns:
+            float | None: The float value of the query parameter, or None if not provided or invalid.
+        """
         value = request.query_params.get(name)
         if value in (None, ""):
             return None
         return float(value)
 
     def _get_aphia_ids_from_query(self, request: Request, name: str) -> list[int]:
-        """Extract and validate a list of integer query parameter values."""
+        """Extract and validate a list of integer query parameter values.
+
+        Args:
+            request (Request): The incoming HTTP request.
+            name (str): The name of the query parameter to extract.
+
+        Returns:
+            list[int]: A list of valid integer values extracted from the query parameter.
+        """
         raw_ids = request.query_params.getlist(name)
         aphia_ids = []
         for value in raw_ids:
@@ -984,7 +1010,15 @@ class AnnotationSearchViewSet(GenericViewSet):
         return aphia_ids
 
     def _get_uuid_list_query_param(self, request: Request, name: str) -> list[uuid.UUID]:
-        """Extract and validate a list of UUID query parameter values."""
+        """Extract and validate a list of UUID query parameter values.
+
+        Args:
+            request (Request): The incoming HTTP request.
+            name (str): The name of the query parameter to extract.
+
+        Returns:
+            list[uuid.UUID]: A list of valid UUID values extracted from the query parameter.
+        """
         raw_ids = request.query_params.getlist(name)
         uuids = []
         for value in raw_ids:
@@ -1044,70 +1078,12 @@ class AnnotationSearchViewSet(GenericViewSet):
         }
 
     def _disable_pagination_requested(self, request: Request) -> bool:
-        """Return whether pagination should be disabled for this request."""
+        """Return whether pagination should be disabled for this request.
+
+        Args:
+            request (Request): The incoming HTTP request.
+
+        Returns:
+            bool: True if pagination should be disabled, False otherwise.
+        """
         return request.query_params.get("disable_pagination", "false").lower() == "true"
-
-
-def _get_descendant_aphia_ids(aphia_ids: list[int]) -> dict[dict]:
-    """Get descendant AphiaIDs for a list of AphiaIDs.
-
-    Args:
-        aphia_ids (list[int]): List of AphiaIDs to get descendants for.
-
-    Returns:
-        dict[dict]: A dictionary mapping AphiaIDs to their details.
-    """
-    client = CachedWoRMSClient()
-    return_dict = {}
-    details_list = client.descendants_aphia_ids(aphia_ids) or []
-    for detail in details_list:
-        return_dict[detail["AphiaID"]] = {
-            "aphia_id": detail["AphiaID"],
-            "scientific_name": detail["scientificname"],
-            "rank": detail["rank"],
-        }
-    return return_dict
-
-
-def _get_aphia_ids_by_name_part(name_part: str) -> dict[dict]:
-    """Get AphiaIDs for a given name part.
-
-    Args:
-        name_part (str): The name part to search for.
-
-    Returns:
-        dict[dict] | None: A dictionary mapping AphiaIDs to their details.
-    """
-    client = CachedWoRMSClient()
-    return_dict = {}
-    details_list = client.aphia_ids_by_name_part(name_part, combine_vernaculars=True, id_only=False) or []
-    for detail in details_list:
-        return_dict[detail["aphia_id"]] = {
-            "aphia_id": detail["aphia_id"],
-            "scientific_name": detail["scientific_name"],
-            "rank": detail["rank"],
-        }
-    return return_dict
-
-
-def _get_aphia_ids_info(aphia_ids: list[int]) -> dict[dict]:
-    """Get aphia IDs and their details from the WoRMS API.
-
-    Args:
-        aphia_ids (list[int]): List of AphiaIDs to get scientific names for.
-
-    Returns:
-        dict[dict]: A dictionary mapping AphiaIDs to their details, including scientific names.
-    """
-    if not aphia_ids:
-        return {}
-    client = CachedWoRMSClient()
-    return_dict = {}
-    details_list = client.get_taxa(aphia_ids) or []
-    for detail in details_list:
-        return_dict[detail["AphiaID"]] = {
-            "aphia_id": detail["AphiaID"],
-            "scientific_name": detail["scientificname"],
-            "rank": detail["rank"],
-        }
-    return return_dict

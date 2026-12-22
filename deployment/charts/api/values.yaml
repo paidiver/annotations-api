@@ -37,6 +37,10 @@ api:
       secretKey: django-secret-key
     djangoDebug: "1"
     cachedWormsApi: "https://worms-cache.paidiver.site/api"
+    obisValidatorUrl: ""
+    obisValidatorTimeoutSeconds: "120"
+    obisValidatorMaxUploadBytes: "52428800"
+    obisValidatorMaxExpandedBytes: "262144000"
     djangoCorsAllowedOrigins: ""
     djangoCorsAllowAll: "1"
     cachedWormsApiToken:
@@ -63,6 +67,27 @@ fullnameOverride: ""
 
 global:
   defaultStorageClass: ""
+
+obisValidator:
+  enabled: true
+  componentName: "obis-validator"
+  image:
+    repository: ghcr.io/paidiver/annotations-api
+    tag: obis-latest
+    pullPolicy: Always
+    imagePullSecret: ""
+  port: 8080
+  service:
+    port: 8080
+  env:
+    maxUploadBytes: "52428800"
+    maxExpandedBytes: "262144000"
+    timeoutSeconds: "120"
+  resources: {}
+  securityContext:
+    runAsUser: 10001
+    runAsGroup: 10001
+    runAsNonRoot: true
 
 migrateJob:
   enabled: true

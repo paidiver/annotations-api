@@ -7,7 +7,7 @@ from uuid import UUID
 
 from django.test import SimpleTestCase
 
-from api.services.obis_export import (
+from api.services.obis.export import (
     PIXELS_UNIT_ID,
     SQUARE_METRES_UNIT_ID,
     annotation_dimension_measurement,

@@ -185,6 +185,9 @@ package's identifier, extension-link, required-field, and date checks. It is a
 separate operation rather than part of export so validator downtime or slow
 external-quality checks cannot prevent archive generation.
 
+See the [OBIS validator service documentation](OBIS_VALIDATOR.md) for its
+internal endpoints, safety limits, container workflow, and Helm configuration.
+
 ## References and next steps
 
 - [OBIS data mapping](https://manual.obis.org/data_map.html)
