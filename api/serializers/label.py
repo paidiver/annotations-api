@@ -78,7 +78,7 @@ class LabelSerializer(ReadOnlyFieldsMixin, serializers.ModelSerializer):
             return errors
 
         error_message = (
-            f"Unable to validate lowest_aphia_id right now " f"(status {response.status_code}). Please try again later."
+            f"Unable to validate lowest_aphia_id right now (status {response.status_code}). Please try again later."
         )
         aphia_cache[aphia_id] = error_message
         errors["lowest_aphia_id"] = error_message

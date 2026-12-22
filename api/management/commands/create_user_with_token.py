@@ -34,4 +34,4 @@ class Command(BaseCommand):
         user.save()
         token, _ = Token.objects.get_or_create(user=user)
 
-        self.stdout.write(f"User created: {options["username"]}. API token (please store this securely): {token.key}")
+        self.stdout.write(f"User created: {options['username']}. API token (please store this securely): {token.key}")

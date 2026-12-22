@@ -84,7 +84,7 @@ def _parse_optional_uuid(
     try:
         return UUID(cleaned)
     except ValueError as exc:
-        raise ValueError(f"Validation error at row {row_number}: " f"{field_name} must be a valid UUID.") from exc
+        raise ValueError(f"Validation error at row {row_number}: {field_name} must be a valid UUID.") from exc
 
 
 def _parse_optional_probability(
@@ -100,10 +100,10 @@ def _parse_optional_probability(
     try:
         parsed_value = float(cleaned)
     except ValueError as exc:
-        raise ValueError(f"Validation error at row {row_number}: " f"{field_name} must be a number.") from exc
+        raise ValueError(f"Validation error at row {row_number}: {field_name} must be a number.") from exc
 
     if not 0 <= parsed_value <= 1:
-        raise ValueError(f"Validation error at row {row_number}: " f"{field_name} must be between 0 and 1.")
+        raise ValueError(f"Validation error at row {row_number}: {field_name} must be between 0 and 1.")
 
     return parsed_value
 
@@ -186,7 +186,7 @@ def _validate_matching_references(
         raise ValueError(f"{field_name} UUIDs are required.")
 
     if identifiers and (identifiers_required or names) and len(names) != len(identifiers):
-        raise ValueError(f"The number of {field_name} UUIDs must match " f"the number of names.")
+        raise ValueError(f"The number of {field_name} UUIDs must match the number of names.")
 
 
 def parse_annotation_set_metadata(
@@ -212,7 +212,7 @@ def parse_annotation_set_metadata(
     creator_uris = _split_comma_separated(paired_values.get("annotation-set-creators"))
 
     if creator_uris and len(creator_names) != len(creator_uris):
-        raise ValueError("The number of annotation-set creator URIs must match " "the number of creator names.")
+        raise ValueError("The number of annotation-set creator URIs must match the number of creator names.")
 
     creators = [
         _named_uri(
@@ -265,7 +265,7 @@ def parse_annotation_set_metadata(
 
     image_set_reference_count = len(image_set_names) or len(image_set_ids)
     if image_set_handles and image_set_reference_count and image_set_reference_count != len(image_set_handles):
-        raise ValueError("The number of annotation-set image-set handles must match " "the number of names or UUIDs.")
+        raise ValueError("The number of annotation-set image-set handles must match the number of names or UUIDs.")
 
     label_set_names = _split_comma_separated(values.get("annotation-set-label-set-names"))
     label_set_ids = _parse_uuid_list(
@@ -383,11 +383,11 @@ def parse_annotation_models(
         ]
         if missing_fields:
             raise ValueError(
-                f"Validation error at row {excel_row}: missing required " f"model fields: {', '.join(missing_fields)}."
+                f"Validation error at row {excel_row}: missing required model fields: {', '.join(missing_fields)}."
             )
 
         if model_id in seen_model_ids:
-            raise ValueError(f"Validation error at row {excel_row}: " f"duplicate annotation-model-id '{model_id}'.")
+            raise ValueError(f"Validation error at row {excel_row}: duplicate annotation-model-id '{model_id}'.")
         seen_model_ids.add(model_id)
 
         models.append(
@@ -447,7 +447,7 @@ def _parse_optional_number(
     try:
         return float(cleaned)
     except ValueError as exc:
-        raise ValueError(f"Validation error at row {row_number}: " f"{field_name} must be a number.") from exc
+        raise ValueError(f"Validation error at row {row_number}: {field_name} must be a number.") from exc
 
 
 def _coordinates_are_numeric(value: object) -> bool:
@@ -479,11 +479,11 @@ def _parse_coordinates(
             coordinates = [float(coordinate.strip()) for coordinate in cleaned.split(",")]
     except (TypeError, ValueError, json.JSONDecodeError) as exc:
         raise ValueError(
-            f"Validation error at row {row_number}: " "annotation-coordinates must contain valid numeric coordinates."
+            f"Validation error at row {row_number}: annotation-coordinates must contain valid numeric coordinates."
         ) from exc
 
     if not _coordinates_are_numeric(coordinates):
-        raise ValueError(f"Validation error at row {row_number}: " "annotation-coordinates must be a numeric array.")
+        raise ValueError(f"Validation error at row {row_number}: annotation-coordinates must be a numeric array.")
 
     return coordinates
 
@@ -500,10 +500,10 @@ def _parse_mask(
     try:
         mask = json.loads(cleaned)
     except (TypeError, ValueError, json.JSONDecodeError) as exc:
-        raise ValueError(f"Validation error at row {row_number}: " "annotation-mask must be valid JSON.") from exc
+        raise ValueError(f"Validation error at row {row_number}: annotation-mask must be valid JSON.") from exc
 
     if not isinstance(mask, dict):
-        raise ValueError(f"Validation error at row {row_number}: " "annotation-mask must be a JSON object.")
+        raise ValueError(f"Validation error at row {row_number}: annotation-mask must be a JSON object.")
 
     return mask
 
@@ -578,17 +578,14 @@ def parse_annotation_data(  # noqa: C901
         ]
         if missing_fields:
             raise ValueError(
-                f"Validation error at row {excel_row}: missing required "
-                f"annotation fields: {', '.join(missing_fields)}."
+                f"Validation error at row {excel_row}: missing required annotation fields: {', '.join(missing_fields)}."
             )
 
         if image_id is None and image_filename is None:
-            raise ValueError(
-                f"Validation error at row {excel_row}: " "either image-UUID or image-filename is required."
-            )
+            raise ValueError(f"Validation error at row {excel_row}: either image-UUID or image-filename is required.")
 
         if annotation_id in seen_annotation_ids:
-            raise ValueError(f"Validation error at row {excel_row}: " f"duplicate annotation-uuid '{annotation_id}'.")
+            raise ValueError(f"Validation error at row {excel_row}: duplicate annotation-uuid '{annotation_id}'.")
         seen_annotation_ids.add(annotation_id)
 
         valid_creator_types = {
@@ -642,7 +639,7 @@ def parse_annotation_data(  # noqa: C901
         mask = _parse_mask(row["mask"], excel_row)
         if shape == "mask" and mask is None:
             raise ValueError(
-                f"Validation error at row {excel_row}: " "annotation-mask is required when the shape is mask."
+                f"Validation error at row {excel_row}: annotation-mask is required when the shape is mask."
             )
 
         annotations.append(

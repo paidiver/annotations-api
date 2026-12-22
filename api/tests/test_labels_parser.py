@@ -183,7 +183,7 @@ class LabelSetMetadataParserTests(TestCase):
             ["label-set-creators", "Alice Example, Bob Example"],
             [
                 "",
-                "https://orcid.org/0000-0001, " "https://orcid.org/0000-0002",
+                "https://orcid.org/0000-0001, https://orcid.org/0000-0002",
             ],
             ["label-set-pi", "Pat Investigator"],
             ["", "https://orcid.org/0000-0003"],
@@ -207,7 +207,7 @@ class LabelSetMetadataParserTests(TestCase):
             ["label-set-creators", "Alice Example, Bob Example"],
             [
                 "",
-                "https://orcid.org/0000-0001, " "https://orcid.org/0000-0002",
+                "https://orcid.org/0000-0001, https://orcid.org/0000-0002",
             ],
             ["label-set-pi", "Pat Investigator"],
             ["", "https://orcid.org/0000-0003"],

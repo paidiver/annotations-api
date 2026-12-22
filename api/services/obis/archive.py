@@ -760,15 +760,21 @@ def validate_obis_xml(meta_xml: str, eml_xml: str | None) -> list[str]:  # noqa:
         if len(file_nodes) != 1 or (file_nodes and (file_nodes[0].text or "").strip() != expected[0]):
             errors.append(f"meta.xml row type '{row_type}' must point to '{expected[0]}'.")
         field_nodes = table.findall(f"{{{_DWCTEXT}}}field")
-        if len(field_nodes) != len(expected[1]):
-            errors.append(f"meta.xml row type '{row_type}' must map all {len(expected[1])} table fields.")
         id_node = table.find(f"{{{_DWCTEXT}}}id")
         core_id_node = table.find(f"{{{_DWCTEXT}}}coreid")
         if row_type == "http://rs.tdwg.org/dwc/terms/Event":
+            if len(field_nodes) != len(expected[1]):
+                errors.append(f"meta.xml row type '{row_type}' must map all {len(expected[1])} table fields.")
             if id_node is None or id_node.attrib.get("index") != "0":
                 errors.append("meta.xml Event core identifier must use column index 0.")
-        elif core_id_node is None or core_id_node.attrib.get("index") != "0":
-            errors.append(f"meta.xml extension '{row_type}' must link to core column index 0.")
+        else:
+            expected_extension_fields = len(expected[1]) - 1
+            if len(field_nodes) != expected_extension_fields:
+                errors.append(
+                    f"meta.xml extension '{row_type}' must map all {expected_extension_fields} non-core fields."
+                )
+            if core_id_node is None or core_id_node.attrib.get("index") != "0":
+                errors.append(f"meta.xml extension '{row_type}' must link to core column index 0.")
 
     if eml_xml is not None:
         try:

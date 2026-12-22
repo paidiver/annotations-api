@@ -54,7 +54,7 @@ def build_obis_eml(  # noqa: PLR0913
         warnings.append("No source citation was supplied; a generated export citation was used.")
     if not abstract:
         count = len(tables["occurrence"])
-        abstract = f"Dataset containing {count} marine image annotations exported from the " "PAIDIVER Annotations API."
+        abstract = f"Dataset containing {count} marine image annotations exported from the PAIDIVER Annotations API."
         warnings.append("No dataset abstract was supplied; a short generated summary was used.")
 
     root = _create_eml_root()
@@ -81,7 +81,7 @@ def _create_eml_root() -> ET.Element:
     )
 
 
-def _create_dataset(  # noqa: PLR0913
+def _create_dataset(  # noqa: PLR0913, PLR0917
     root: ET.Element,
     title: str,
     abstract: str,

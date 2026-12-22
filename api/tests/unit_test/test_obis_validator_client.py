@@ -29,7 +29,7 @@ def _archive_bytes(*, include_meta: bool = True) -> bytes:
 class ObisValidatorClientTests(SimpleTestCase):
     """Validate upload safety and the downstream request contract."""
 
-    @patch("api.services.obis_validator_client.requests.post")
+    @patch("api.services.obis.validator_client.requests.post")
     def test_complete_archive_is_forwarded_as_raw_zip(self, mocked_post: Mock) -> None:
         """A complete archive is sent as a bounded raw ZIP request."""
         response = mocked_post.return_value

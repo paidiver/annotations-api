@@ -67,7 +67,7 @@ def _parse_optional_boolean(value: SpreadsheetValue, row_number: int, field_name
     if normalised in {"no", "false"}:
         return False
 
-    raise ValueError(f"Validation error at row {row_number}: " f"{field_name} must be Yes, No, True or False.")
+    raise ValueError(f"Validation error at row {row_number}: {field_name} must be Yes, No, True or False.")
 
 
 def _parse_optional_uuid(value: SpreadsheetValue, row_number: int, field_name: str) -> UUID | None:
@@ -161,7 +161,7 @@ def parse_label_set_metadata(
     creator_uris = _split_comma_separated(paired_values.get("label-set-creators"))
 
     if creator_uris and len(creator_names) != len(creator_uris):
-        raise ValueError("The number of label-set creator URIs must match " "the number of creator names.")
+        raise ValueError("The number of label-set creator URIs must match the number of creator names.")
 
     creators = [
         _named_uri(name, creator_uris[index] if creator_uris else None, "label-set-creators")
@@ -253,7 +253,7 @@ def parse_labels(label_df: pd.DataFrame) -> list[dict]:
             raise ValueError(f"Validation error at row {excel_row}: label-name is required.")
 
         if name in seen_names:
-            raise ValueError(f"Validation error at row {excel_row}: " f"duplicate label-name '{name}'.")
+            raise ValueError(f"Validation error at row {excel_row}: duplicate label-name '{name}'.")
         seen_names.add(name)
 
         labels.append(

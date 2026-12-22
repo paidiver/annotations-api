@@ -53,9 +53,9 @@ class AnnotationFactory(DjangoModelFactory):
     )
     human_or_machine = "human"
     mask = factory.LazyAttribute(
-        lambda obj: {"encoding": "coco-rle", "width": 4000, "height": 3000, "counts": []}
-        if obj.shape == "mask"
-        else None
+        lambda obj: (
+            {"encoding": "coco-rle", "width": 4000, "height": 3000, "counts": []} if obj.shape == "mask" else None
+        )
     )
 
     image = None

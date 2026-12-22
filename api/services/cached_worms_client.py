@@ -90,7 +90,7 @@ class CachedWoRMSClient:
         if not aphia_ids:
             return []
         aphia_ids = [str(aphia_id) for aphia_id in aphia_ids]
-        return self._get(f"/taxa/ids_with_descendants/?aphia_ids[]={"&aphia_ids[]=".join(aphia_ids)}&id_only=false")
+        return self._get(f"/taxa/ids_with_descendants/?aphia_ids[]={'&aphia_ids[]='.join(aphia_ids)}&id_only=false")
 
     def aphia_ids_by_name_part(
         self, name_part: str, combine_vernaculars: bool = False, id_only: bool = False
@@ -106,7 +106,7 @@ class CachedWoRMSClient:
             A list of dictionaries or integers representing the AphiaIDs, or None if not found.
         """
         return self._get(
-            f"/taxa/ajax_by_name_part/only_id_info/{quote(name_part, safe="")}/"
+            f"/taxa/ajax_by_name_part/only_id_info/{quote(name_part, safe='')}/"
             f"?combine_vernaculars={str(combine_vernaculars).lower()}&id_only={str(id_only).lower()}"
         )
 
@@ -121,7 +121,7 @@ class CachedWoRMSClient:
             A list of dictionaries or integers representing the AphiaIDs, or None if not found.
         """
         return self._get(
-            f"/taxa/ajax_by_name_part/{quote(name_part, safe="")}/"
+            f"/taxa/ajax_by_name_part/{quote(name_part, safe='')}/"
             f"?combine_vernaculars={str(combine_vernaculars).lower()}"
         )
 
@@ -137,7 +137,7 @@ class CachedWoRMSClient:
         if not aphia_ids:
             return []
         aphia_ids = [str(aphia_id) for aphia_id in aphia_ids]
-        return self._get(f"/taxa/?aphia_ids[]={"&aphia_ids[]=".join(aphia_ids)}")
+        return self._get(f"/taxa/?aphia_ids[]={'&aphia_ids[]='.join(aphia_ids)}")
 
     def bulk_classification(self, aphia_ids: list[int]) -> list[dict]:
         """Fetch unique taxa and their parent fields in one cache request.
