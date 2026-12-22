@@ -286,8 +286,8 @@ The Compose command starts the PostGIS database dependency. For a local Python
 environment, start the database first, then run:
 
 ```bash
-uv sync --locked --only-group test
-uv run --locked --only-group test pytest -ra -v
+uv sync --locked --no-default-groups --group test
+uv run --locked --no-default-groups --group test pytest -ra -v
 ```
 
 ## API Examples
