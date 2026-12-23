@@ -16,6 +16,20 @@ entries:
     - https://github.com/paidiver/annotations-api/releases/download/api-1.0.20/api-1.0.20.tgz
     version: 1.0.20
   - apiVersion: v2
+    appVersion: 1.0.20-test3
+    created: "2026-12-23T11:51:48.968708059Z"
+    description: A database and API for imagery metadata and annotations
+    digest: 60b3c53fb4f0ecdc4fb776e845ed901283405291e5b1a515e9ed03ec13ea5c16
+    maintainers:
+    - email: elisabeth.wetchy@noc.ac.uk
+      name: eawetchy
+      url: bodc.ac.uk
+    name: api
+    type: application
+    urls:
+    - https://github.com/paidiver/annotations-api/releases/download/api-1.0.20-test3/api-1.0.20-test3.tgz
+    version: 1.0.20-test3
+  - apiVersion: v2
     appVersion: 1.0.20-test2
     created: "2026-12-09T10:58:42.975309016Z"
     description: A database and API for imagery metadata and annotations
@@ -790,4 +804,4 @@ entries:
     urls:
     - https://github.com/paidiver/annotations-api/releases/download/paidiver-annotations-api-0.1.0/paidiver-annotations-api-0.1.0.tgz
     version: 0.1.0
-generated: "2026-12-09T10:58:42.975741006Z"
+generated: "2026-12-23T11:51:48.969167219Z"
