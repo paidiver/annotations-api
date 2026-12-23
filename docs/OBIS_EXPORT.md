@@ -99,18 +99,17 @@ The export ZIP contains three data tables and three files that describe or repor
 
 ### CSV format and links
 
-The CSV files are UTF-8, comma-separated, and include a header row. Values that contain commas or quotes are quoted and escaped using standard CSV rules. Each record ends with a newline.
-
-Optional values that are missing or unknown are left blank. The exporter does not substitute zero or use a default value. Dates use ISO 8601 text. Coordinates, depths, and measurements are written as numeric text.
+The CSV files are UTF-8, comma-separated, and include a header row. Values that contain commas or quotes are quoted and escaped using standard CSV rules. Optional values that are missing or unknown are left blank. The exporter does not substitute zero or use a default value. Dates use ISO 8601 text. Coordinates, depths, and measurements are written as numeric text.
 
 The Event table is the archive's **core**. The first column in
 `occurrence.csv` and `extendedmeasurementorfact.csv` is `eventID`, which links
 each extension row to an Event. In `meta.xml`, that first extension column is
-declared as `coreid`. For annotation-dimension measurements, `occurrenceID`
+declared as `coreid`, which is directly related to the core Event table.
+For annotation-dimension measurements, `occurrenceID`
 provides an additional link to the matching Occurrence.
 
 `meta.xml` and `eml.xml` describe different things and use different XML
-formats. The DwC-A structure is documented in `meta.xml`; dataset-level
+formats. The DwC-A structure is documented in `meta.xml`. Dataset-level
 descriptive metadata is recorded in `eml.xml`.
 
 ## DwC-A descriptor (`meta.xml`)
