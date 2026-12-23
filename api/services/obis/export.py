@@ -5,7 +5,8 @@ from __future__ import annotations
 import json
 import math
 from datetime import datetime
-from typing import Final, TypedDict
+from typing import Final, NotRequired, TypedDict
+from urllib.parse import urlsplit
 from uuid import UUID
 
 from django.db.models import QuerySet
@@ -82,6 +83,7 @@ class ObisTables(TypedDict):
     event: list[EventRow]
     occurrence: list[OccurrenceRow]
     extendedmeasurementorfact: list[MeasurementRow]
+    omitted_annotation_ids: NotRequired[list[str]]
 
 
 class ObisTableBuildError(ValueError):
@@ -326,6 +328,7 @@ def build_obis_tables(annotations: QuerySet) -> ObisTables:
     occurrences: list[OccurrenceRow] = []
     measurements: list[MeasurementRow] = []
     measured_image_ids: set[str] = set()
+    omitted_annotation_ids: list[str] = []
 
     for annotation in rows:
         _append_annotation_rows(
@@ -334,21 +337,24 @@ def build_obis_tables(annotations: QuerySet) -> ObisTables:
             occurrences,
             measurements,
             measured_image_ids,
+            omitted_annotation_ids,
         )
 
     return {
         "event": list(events.values()),
         "occurrence": occurrences,
         "extendedmeasurementorfact": measurements,
+        "omitted_annotation_ids": omitted_annotation_ids,
     }
 
 
-def _append_annotation_rows(
+def _append_annotation_rows(  # noqa: PLR0913, PLR0917
     annotation: Annotation,
     events: dict[str, EventRow],
     occurrences: list[OccurrenceRow],
     measurements: list[MeasurementRow],
     measured_image_ids: set[str],
+    omitted_annotation_ids: list[str],
 ) -> None:
     """Map one annotation and its image into the accumulated archive tables.
 
@@ -358,6 +364,7 @@ def _append_annotation_rows(
         occurrences: A list of Occurrence rows to append to.
         measurements: A list of eMoF rows to append to.
         measured_image_ids: A set of image IDs that have already been measured.
+        omitted_annotation_ids: Annotation UUIDs omitted for missing AphiaIDs.
 
     Raises:
         ObisTableBuildError: The annotation or its image is missing required metadata.
@@ -380,14 +387,18 @@ def _append_annotation_rows(
         if child_id not in events:
             events[child_id] = _image_event_row(image, child_id, parent_id)
 
-        annotation_id = occurrence_id(child_id, annotation.pk)
-        occurrences.append(_occurrence_row(annotation, child_id, annotation_id))
-
         if str(image.pk) not in measured_image_ids:
             area_row = image_area_measurement(child_id, image.area_square_meters)
             if area_row is not None:
                 measurements.append(area_row)
             measured_image_ids.add(str(image.pk))
+
+        if annotation.label.lowest_aphia_id is None:
+            omitted_annotation_ids.append(str(annotation.pk))
+            return
+
+        annotation_id = occurrence_id(child_id, annotation.pk)
+        occurrences.append(_occurrence_row(annotation, child_id, annotation_id))
 
         dimension_row = annotation_dimension_measurement(
             child_id,
@@ -636,18 +647,25 @@ def _identification_references(annotation: Annotation) -> str | None:
 
 
 def _related_material_references(annotation: Annotation) -> str | None:
-    """Serialize annotation-set related-material URIs without empty or duplicate values.
+    """Serialize only absolute annotation-set related-material URIs.
 
     Args:
         annotation: The Annotation instance whose related materials are to be serialized.
 
     Returns:
-        A string containing the related-material URIs separated by '|', or None if there are no valid URIs.
+        A string containing valid absolute related-material URIs separated by '|',
+        or None when no valid URI is available.
     """
     references = []
     for material in annotation.annotation_set.related_materials.all():
-        if material.uri and material.uri not in references:
-            references.append(material.uri)
+        uri = str(material.uri or "").strip()
+        try:
+            parsed_uri = urlsplit(uri)
+            valid_uri = bool(parsed_uri.scheme and (parsed_uri.netloc or parsed_uri.path))
+        except ValueError:
+            valid_uri = False
+        if valid_uri and uri not in references:
+            references.append(uri)
     return "|".join(references) or None
 
 

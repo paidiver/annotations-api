@@ -217,7 +217,10 @@ identificationVerificationStatus,identificationReferences,catalogNumber,
 occurrenceRemarks,associatedMedia,associatedReferences
 ```
 
-There is one Occurrence row per annotation.
+There is one Occurrence row per included organism annotation. An annotation
+whose label has no AphiaID is omitted from Occurrence and annotation-level
+measurement rows. Its image Event and any image-area measurement remain in
+the archive, and the annotation is identified in the validation report.
 
 | Field | Source and transformation | Assumption |
 | --- | --- | --- |
@@ -226,7 +229,7 @@ There is one Occurrence row per annotation.
 | `basisOfRecord` | `human` is mapped to `HumanObservation` and `algorithm` or `combination` are mapped to `MachineObservation` | Unsupported origin values block export. A combined human/machine process maps to MachineObservation. |
 | `occurrenceStatus` | Constant `present` | Every row represents a detected/annotated taxon. Absence records are not currently created. |
 | `scientificName` | Label's lowest taxonomic name | The identification qualifier remains a separate field. Missing name is a blocking error. |
-| `scientificNameID` | AphiaID formatted as `urn:lsid:marinespecies.org:taxname:{AphiaID}` | Missing AphiaID is permitted with a warning. A supplied ID must be a positive AphiaID and an absolute URI. |
+| `scientificNameID` | AphiaID formatted as `urn:lsid:marinespecies.org:taxname:{AphiaID}` | A supplied ID must be a positive AphiaID and an absolute URI. An annotation with no AphiaID is omitted from `occurrence.csv` and its annotation-level eMoF rows; the omission is reported as a warning. |
 | `identificationQualifier` | Label's identification qualifier, such as `cf.` or `aff.` | Describes uncertainty or qualification of the taxon identification. Kept separate from `scientificName`. |
 | `identifiedBy` | Human reviewer, otherwise annotation creator | Image-set and AnnotationSet creators are not automatically taxon identifiers. |
 | `identifiedByID` | URI of the selected reviewer/creator, when present | Must be an absolute URI when populated. |
@@ -235,7 +238,7 @@ There is one Occurrence row per annotation.
 | `catalogNumber` | Blank | This field identifies an occurrence record in a collection or dataset. A label-set catalogue identifies a taxonomic reference source, so it is included in `identificationReferences` instead. |
 | `occurrenceRemarks` | Annotation additional information | Copied when present. |
 | `associatedMedia` | Image handle | Identifies the image media when a handle exists. In the workbook, this has been mapped to the related material columns, although we consider the data to be more associated with the `associatedReferences` column. |
-| `associatedReferences` | AnnotationSet related-material URIs | Related literature or material references are not media files. Multiple values are separated with `|`. |
+| `associatedReferences` | Absolute URIs from the AnnotationSet's related-material entries | Related literature or material references are not media files. Multiple valid URIs are separated with `|`. Blank or non-URI entries are omitted because this optional field accepts URI references only. |
 
 ## eMoF table mapping
 
@@ -366,7 +369,7 @@ implemented here.
   counts;
 - `errors`: blocking findings with table, row identifier, field, code, and
   message;
-- `warnings`: non-blocking record findings, including missing AphiaIDs;
+- `warnings`: non-blocking record findings, including annotation IDs omitted because their labels have no AphiaID;
 - `metadata_warnings`: EML assumptions or unavailable optional taxonomy
   enrichment;
 - `obis_tool_validation`: `status`, `checks_passed`, `warning`, and the

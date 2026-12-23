@@ -317,6 +317,43 @@ class ObisTableBuilderTests(SimpleTestCase):
         above_sea_level_child = next(row for row in child_events if row["eventID"].endswith(str(self.second_image_id)))
         self.assertIsNone(above_sea_level_child["minimumDepthInMeters"])
 
+    def test_associated_references_include_only_absolute_uris(self) -> None:
+        """Plain text related materials are omitted instead of failing archive validation."""
+        self.related_materials.materials = [
+            SimpleNamespace(uri="Supplementary habitat notes"),
+            SimpleNamespace(uri="https://example.org/paper"),
+            SimpleNamespace(uri=" https://example.org/paper "),
+            SimpleNamespace(uri="mailto:curator@example.org"),
+            SimpleNamespace(uri=""),
+        ]
+
+        tables = build_obis_tables(self.queryset)
+
+        self.assertEqual(
+            tables["occurrence"][0]["associatedReferences"],
+            "https://example.org/paper|mailto:curator@example.org",
+        )
+
+    def test_annotations_without_aphia_id_are_omitted_from_occurrences(self) -> None:
+        """Annotations without WoRMS identifiers remain visible in the export report only."""
+        self.annotation_2.label = SimpleNamespace(
+            lowest_taxonomic_name=None,
+            lowest_aphia_id=None,
+            identification_qualifier=None,
+            label_set=SimpleNamespace(catalogue=None),
+        )
+
+        tables = build_obis_tables(self.queryset)
+
+        self.assertEqual(len(tables["occurrence"]), 2)
+        self.assertEqual(tables["omitted_annotation_ids"], [str(self.annotation_2.pk)])
+        self.assertFalse(
+            any(
+                (row.get("occurrenceID") or "").endswith(str(self.annotation_2.pk))
+                for row in tables["extendedmeasurementorfact"]
+            )
+        )
+
     def test_build_obis_tables_creates_occurrence_and_measurement_rows(self) -> None:
         """Occurrences and measurements link to the expected child Event and record."""
         tables = build_obis_tables(self.queryset)

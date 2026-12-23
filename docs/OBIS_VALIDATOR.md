@@ -50,7 +50,7 @@ The R script loads the three CSV tables and runs these package checks:
 | `check_fields` | Occurrences joined to Event date/location/depth fields | Checks OBIS field conventions and recommendation-level completeness. Parent Event values are first inherited by child Events for this check. |
 | `check_eventdate` | Occurrences joined to Event date | Checks date values associated with occurrences. |
 
-If `scientificNameID` is missing, the finding is reported as a warning because OBIS strongly recommends the identifier, while the export allows it to be absent. If it is present but invalid, the validation finding remains an error. This keeps the OBIS tool result consistent with the export contract.
+Before archive validation, the API omits annotations whose labels have no AphiaID from the Occurrence table and from annotation-level eMoF rows. Their image Events and image-area eMoF rows remain. The archive validation report records each omitted annotation as a warning. As a result, the R validator receives only exported Occurrences; any `scientificNameID` it sees is present and is checked normally. A supplied but invalid identifier remains an error.
 
 ### 3. Project-specific semantic checks in R
 

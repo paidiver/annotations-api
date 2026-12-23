@@ -14,6 +14,7 @@ from api.services.obis.archive import (
     ObisArchiveValidationError,
     build_obis_archive,
     validate_obis_tables,
+    validate_obis_xml,
 )
 from api.services.obis.export import ObisTables
 
@@ -131,6 +132,27 @@ class ObisArchiveTests(SimpleTestCase):
 
         self.assertTrue(report["archive_checks_passed"])
 
+    def test_omitted_annotations_are_reported_as_warnings(self) -> None:
+        """Missing AphiaID omissions appear in report warnings and can leave an empty extension."""
+        tables = _valid_tables()
+        omitted_id = "32345678-1234-5678-1234-567812345678"
+        tables["occurrence"] = []
+        tables["extendedmeasurementorfact"] = [tables["extendedmeasurementorfact"][0]]
+        tables["extendedmeasurementorfact"] = [
+            row for row in tables["extendedmeasurementorfact"] if row.get("occurrenceID") is None
+        ]
+        tables["omitted_annotation_ids"] = [omitted_id]
+
+        archive_bytes, report = build_obis_archive(tables)
+
+        self.assertTrue(report["archive_checks_passed"])
+        self.assertEqual(report["summary"]["occurrence_count"], 0)
+        self.assertEqual(report["summary"]["warning_count"], 1)
+        self.assertEqual(report["warnings"][0]["record_id"], omitted_id)
+        with zipfile.ZipFile(io.BytesIO(archive_bytes)) as archive:
+            empty_occurrences = list(csv.DictReader(io.StringIO(archive.read("occurrence.csv").decode("utf-8"))))
+            self.assertEqual(empty_occurrences, [])
+
     def test_empty_event_and_occurrence_tables_are_rejected(self) -> None:
         """An empty archive is not a usable OBIS occurrence dataset."""
         tables = _valid_tables()
@@ -144,6 +166,74 @@ class ObisArchiveTests(SimpleTestCase):
         self.assertEqual(
             {error["table"] for error in report["errors"] if error["code"] == "required_table_empty"},
             {"event", "occurrence"},
+        )
+
+    def test_validator_covers_event_identifier_hierarchy_and_uri_errors(self) -> None:
+        """Malformed Event IDs, root and child types, and locations are rejected."""
+        tables = _valid_tables()
+        tables["event"][0]["eventID"] = "bad-id"
+        tables["event"][0]["type"] = "StillImage"
+        tables["event"][0]["locationID"] = "relative/path"
+        tables["event"][1]["type"] = "Event"
+        tables["event"][1]["parentEventID"] = "missing-parent"
+
+        report = validate_obis_tables(tables)
+
+        codes = {issue["code"] for issue in report["errors"]}
+        self.assertTrue(
+            {
+                "invalid_identifier",
+                "invalid_event_type",
+                "invalid_uri",
+                "unresolved_event_reference",
+            }.issubset(codes)
+        )
+
+    def test_validator_covers_occurrence_and_measurement_semantics(self) -> None:
+        """Controlled fields, URI references, and measurement values are checked."""
+        tables = _valid_tables()
+        occurrence = tables["occurrence"][0]
+        occurrence["occurrenceID"] = "bad-occurrence-id"
+        occurrence["basisOfRecord"] = "unknown"
+        occurrence["occurrenceStatus"] = "unknown"
+        occurrence["identifiedByID"] = "relative-id"
+        occurrence["associatedMedia"] = "not-a-uri"
+        occurrence["associatedReferences"] = "https://example.org/ref|relative-ref"
+        measurement = tables["extendedmeasurementorfact"][0]
+        measurement["measurementValue"] = float("inf")
+        measurement["measurementTypeID"] = "relative-type"
+        measurement["measurementUnitID"] = "relative-unit"
+
+        report = validate_obis_tables(tables)
+
+        codes = {issue["code"] for issue in report["errors"]}
+        self.assertTrue(
+            {
+                "invalid_identifier",
+                "invalid_basis_of_record",
+                "invalid_occurrence_status",
+                "invalid_uri",
+                "invalid_measurement_value",
+                "measurement_unit_mismatch",
+            }.issubset(codes)
+        )
+
+    def test_xml_validator_reports_malformed_and_incomplete_metadata(self) -> None:
+        """Malformed XML and missing required EML fields are reported as blocking errors."""
+        malformed = validate_obis_xml("<archive", None)
+        self.assertIn("meta.xml is not well-formed XML", malformed[0])
+
+        invalid = validate_obis_xml("<archive/>", "<not-eml/>")
+        self.assertIn("meta.xml root element must be a Darwin Core Text archive.", invalid)
+        self.assertIn("eml.xml root element must use the EML 2.2 namespace.", invalid)
+        self.assertIn("eml.xml must contain a dataset element.", invalid)
+
+        empty_eml = '<eml xmlns="eml://ecoinformatics.org/eml-2.2.0"><dataset/></eml>'
+        with self.assertRaises(ObisArchiveValidationError) as raised:
+            build_obis_archive(_valid_tables(), eml_xml=empty_eml)
+        self.assertIn(
+            "eml.xml dataset is missing required title metadata.",
+            [x["message"] for x in raised.exception.report["errors"]],
         )
 
 

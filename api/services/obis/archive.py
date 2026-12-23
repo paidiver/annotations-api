@@ -224,6 +224,16 @@ def validate_obis_tables(tables: ObisTables) -> ValidationReport:
         occurrence_ids,
         errors,
     )
+    for annotation_id in tables.get("omitted_annotation_ids", []):
+        warnings.add(
+            "occurrence",
+            annotation_id,
+            "scientificNameID",
+            (
+                "annotation_omitted_missing_aphia_id",
+                "Annotation omitted from Occurrence and annotation-level eMoF rows because its label has no AphiaID.",
+            ),
+        )
 
     error_count = len(errors.items)
     warning_count = len(warnings.items)
@@ -265,7 +275,14 @@ def _validate_required_values(
                 "$table",
                 ("required_table_missing", f"The '{table}' table is required for this archive."),
             )
-        if table in {"event", "occurrence"} and not rows:
+        if table == "event" and not rows:
+            errors.add(
+                table,
+                None,
+                "$table",
+                ("required_table_empty", f"The '{table}' table must contain at least one record."),
+            )
+        if table == "occurrence" and not rows and not tables.get("omitted_annotation_ids"):
             errors.add(
                 table,
                 None,
