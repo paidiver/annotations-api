@@ -88,7 +88,7 @@ class UploadAnnotationsViewTests(AuthenticatedAPITestCase):
         return SimpleUploadedFile(
             "test-annotations.xlsx",
             file_stream.getvalue(),
-            content_type=("application/vnd.openxmlformats-officedocument." "spreadsheetml.sheet"),
+            content_type=("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"),
         )
 
     def mock_ingest_result(self) -> dict:
@@ -255,7 +255,7 @@ class UploadAnnotationsViewTests(AuthenticatedAPITestCase):
         invalid_file = SimpleUploadedFile(
             "annotations.xlsx",
             b"Not a valid Excel workbook",
-            content_type=("application/vnd.openxmlformats-officedocument." "spreadsheetml.sheet"),
+            content_type=("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"),
         )
 
         response = self.client.post(
@@ -290,7 +290,7 @@ class UploadAnnotationsViewTests(AuthenticatedAPITestCase):
         incomplete_file = SimpleUploadedFile(
             "incomplete.xlsx",
             file_stream.getvalue(),
-            content_type=("application/vnd.openxmlformats-officedocument." "spreadsheetml.sheet"),
+            content_type=("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"),
         )
 
         response = self.client.post(
@@ -327,7 +327,7 @@ class UploadAnnotationsViewTests(AuthenticatedAPITestCase):
             status.HTTP_400_BAD_REQUEST,
         )
         self.assertIn(
-            ("Error parsing annotation template: " "Missing required metadata: Annotation Set Name"),
+            ("Error parsing annotation template: Missing required metadata: Annotation Set Name"),
             str(response.data),
         )
 

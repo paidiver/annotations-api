@@ -5,7 +5,7 @@ from uuid import UUID
 
 import pandas as pd
 
-from api.utils.labels_parser import parse_label_set_metadata, parse_labels
+from api.services.ingest.labels_parser import parse_label_set_metadata, parse_labels
 
 LABEL_UUID = UUID("e90a8bd7-5706-4ee0-bc9a-f36e5caf8216")
 
@@ -183,7 +183,7 @@ class LabelSetMetadataParserTests(TestCase):
             ["label-set-creators", "Alice Example, Bob Example"],
             [
                 "",
-                "https://orcid.org/0000-0001, " "https://orcid.org/0000-0002",
+                "https://orcid.org/0000-0001, https://orcid.org/0000-0002",
             ],
             ["label-set-pi", "Pat Investigator"],
             ["", "https://orcid.org/0000-0003"],
@@ -207,7 +207,7 @@ class LabelSetMetadataParserTests(TestCase):
             ["label-set-creators", "Alice Example, Bob Example"],
             [
                 "",
-                "https://orcid.org/0000-0001, " "https://orcid.org/0000-0002",
+                "https://orcid.org/0000-0001, https://orcid.org/0000-0002",
             ],
             ["label-set-pi", "Pat Investigator"],
             ["", "https://orcid.org/0000-0003"],

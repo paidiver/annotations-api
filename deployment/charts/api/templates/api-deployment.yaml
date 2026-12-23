@@ -75,6 +75,14 @@ spec:
               value: "{{ .Values.api.env.djangoCorsAllowAll }}"
             - name: CACHED_WORMS_API_BASE_URL
               value: "{{ .Values.api.env.cachedWormsApi }}"
+            - name: OBIS_VALIDATOR_URL
+              value: {{ default (printf "http://%s-obis-validator-service:%v" .Release.Name .Values.obisValidator.service.port) .Values.api.env.obisValidatorUrl | quote }}
+            - name: OBIS_VALIDATOR_TIMEOUT_SECONDS
+              value: {{ .Values.api.env.obisValidatorTimeoutSeconds | quote }}
+            - name: OBIS_VALIDATOR_MAX_UPLOAD_BYTES
+              value: {{ .Values.api.env.obisValidatorMaxUploadBytes | quote }}
+            - name: OBIS_VALIDATOR_MAX_EXPANDED_BYTES
+              value: {{ .Values.api.env.obisValidatorMaxExpandedBytes | quote }}
             - name: CACHED_WORMS_API_TOKEN
               valueFrom:
                 secretKeyRef:

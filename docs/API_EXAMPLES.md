@@ -110,6 +110,66 @@ It uses export-specific field names such as `annotation_label_name` and
 `annotation_shape_name`; it does not return the flat search response structure
 or optional summary/info sections.
 
+### Export an OBIS Darwin Core Archive
+
+The OBIS export applies the same search filters, but returns a ZIP archive with
+`event.csv`, `occurrence.csv`, `extendedmeasurementorfact.csv`, `meta.xml`,
+`eml.xml`, and `validation-report.json`:
+
+```bash
+curl -sS --get "$API_BASE/api/annotations/search/export/obis/" \
+  --data-urlencode 'name_part=coral' \
+  --data-urlencode 'min_lat=49.95' \
+  --data-urlencode 'max_lat=50.10' \
+  --output obis-dwca.zip
+```
+
+The export is all-or-nothing. If required values or cross-table links fail
+validation, the endpoint returns `422 Unprocessable Entity` with an
+`application/problem+json` response. The `validation_report` property contains
+record counts plus actionable errors and warnings; no partial ZIP is returned.
+If source transformation fails before table construction completes, row counts
+are `null`. Missing AphiaIDs are warnings, while missing scientific names,
+required Event values, or invalid table relationships block the archive.
+
+The archive's EML metadata defaults to English and identifies BODC as publisher,
+metadata provider, and contact. Dynamic search exports have no persistent DOI or
+UUID. Missing source citations use a generated citation and produce a
+`metadata_warnings` entry in `validation-report.json`.
+
+Export generation runs archive checks in Python and then attempts the OBIS tool
+checks in R. `archive_checks_passed` describes the archive checks;
+`obis_tool_validation.status` and `obis_tool_validation.checks_passed` describe the
+R result. `publication_ready` is `null` because these checks do not establish
+OBIS publication approval. If the R service is unavailable, the ZIP is still
+returned with `obis_tool_validation.status: "unavailable"` and a warning.
+
+To export one annotation set with its set-level title, creators, abstract,
+funding, project, and licence, use:
+
+```bash
+curl -sS "$API_BASE/api/annotation_sets/ANNOTATION_SET_UUID/export/obis/" \
+  --output annotation-set-obis.zip
+```
+
+See [OBIS export metadata assumptions](OBIS_EXPORT.md#eml-dataset-metadata-and-assumptions)
+for the citation, taxonomy, licence, and methods rules.
+
+The API accepts `application/zip` during content negotiation. To run the
+separate official `obistools` checks after downloading an archive:
+
+```bash
+curl -sS -X POST "$API_BASE/api/obis-validation/" \
+  -H "Authorization: Bearer $API_TOKEN" \
+  -F 'file=@obis-dwca.zip;type=application/zip'
+```
+
+This forwards the archive to the internal OBIS tool validation service. Its report
+identifies the pinned `obistools` revision, `checks_passed`, and the selected
+checks that ran. Passing those checks is not a complete OBIS publication
+assessment. See the
+[OBIS validator service documentation](OBIS_VALIDATOR.md) for the exact scope.
+
 ## Look up WoRMS taxa
 
 ```bash

@@ -207,7 +207,7 @@ def _diff_snapshots(schema_a: dict[str, Any], schema_b: dict[str, Any]) -> dict[
         cons_only_b = sorted([str(k) for k in (set(b_cons) - set(a_cons))])
 
         cons_changed = {}
-        for k in sorted(set(a_cons) & set(b_cons), key=lambda x: str(x)):
+        for k in sorted(set(a_cons) & set(b_cons), key=str):
             if asdict(a_cons[k]) != asdict(b_cons[k]):
                 cons_changed[str(k)] = {"a": asdict(a_cons[k]), "b": asdict(b_cons[k])}
 

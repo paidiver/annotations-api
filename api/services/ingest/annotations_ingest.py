@@ -31,7 +31,7 @@ def _validate_uuid_collisions(
     """Reject annotation-set and annotation UUID collisions."""
     if AnnotationSet.objects.filter(pk=annotation_set_id).exists():
         raise serializers.ValidationError(
-            {"annotation-set-uuid": [f"An annotation set with UUID " f"{annotation_set_id} already exists."]}
+            {"annotation-set-uuid": [f"An annotation set with UUID {annotation_set_id} already exists."]}
         )
 
     supplied_annotation_ids = [annotation["id"] for annotation in annotations_data if annotation.get("id") is not None]
@@ -43,7 +43,7 @@ def _validate_uuid_collisions(
         raise serializers.ValidationError(
             {
                 "annotation-uuid": [
-                    f"Annotation UUID {annotation_id} is used more than " "once in the workbook."
+                    f"Annotation UUID {annotation_id} is used more than once in the workbook."
                     for annotation_id in duplicate_ids
                 ]
             }
@@ -57,7 +57,7 @@ def _validate_uuid_collisions(
         raise serializers.ValidationError(
             {
                 "annotation-uuid": [
-                    f"An annotation with UUID {annotation_id} " "already exists." for annotation_id in existing_ids
+                    f"An annotation with UUID {annotation_id} already exists." for annotation_id in existing_ids
                 ]
             }
         )
@@ -135,7 +135,7 @@ def _resolve_image_sets(
             raise serializers.ValidationError(
                 {
                     "annotation-set-image-set-name": [
-                        f"Image-set UUID {image_set.id} belongs to " f"{image_set.name!r}, not {names[index]!r}."
+                        f"Image-set UUID {image_set.id} belongs to {image_set.name!r}, not {names[index]!r}."
                     ]
                 }
             )
@@ -170,7 +170,7 @@ def _resolve_label_sets(references: dict) -> list[LabelSet]:
             raise serializers.ValidationError(
                 {
                     "annotation-set-label-set-names": [
-                        f"Label-set UUID {label_set_id} belongs to " f"{label_set.name!r}, not {name!r}."
+                        f"Label-set UUID {label_set_id} belongs to {label_set.name!r}, not {name!r}."
                     ]
                 }
             )
@@ -210,7 +210,7 @@ def _resolve_image(
 
         if filename is not None and image.filename != filename:
             raise serializers.ValidationError(
-                {"image-filename": [f"Image UUID {image_id} belongs to " f"{image.filename!r}, not {filename!r}."]}
+                {"image-filename": [f"Image UUID {image_id} belongs to {image.filename!r}, not {filename!r}."]}
             )
 
         return image
@@ -246,12 +246,12 @@ def _resolve_label(
 
     if not matches:
         raise serializers.ValidationError(
-            {"annotation-label-name": [f"Label {label_name!r} was not found in the linked " "label sets."]}
+            {"annotation-label-name": [f"Label {label_name!r} was not found in the linked label sets."]}
         )
 
     if len(matches) > 1:
         raise serializers.ValidationError(
-            {"annotation-label-name": [f"Label name {label_name!r} is ambiguous across " "the linked label sets."]}
+            {"annotation-label-name": [f"Label name {label_name!r} is ambiguous across the linked label sets."]}
         )
 
     return matches[0]
@@ -269,7 +269,7 @@ def _resolve_model(
     model = models_by_reference.get(model_reference)
     if model is None:
         raise serializers.ValidationError(
-            {field_name: [f"Annotation model {model_reference!r} was not " "defined in the workbook."]}
+            {field_name: [f"Annotation model {model_reference!r} was not defined in the workbook."]}
         )
 
     return model

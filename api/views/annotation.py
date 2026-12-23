@@ -10,8 +10,8 @@ from rest_framework.status import HTTP_201_CREATED
 
 from api.models import Annotation
 from api.serializers import AnnotationSerializer, FileUploadSerializer
-from api.utils.annotations_ingest import ingest_annotation_data
-from api.utils.annotations_parser import (
+from api.services.ingest.annotations_ingest import ingest_annotation_data
+from api.services.ingest.annotations_parser import (
     parse_annotation_data,
     parse_annotation_models,
     parse_annotation_set_metadata,

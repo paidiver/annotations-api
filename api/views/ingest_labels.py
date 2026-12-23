@@ -9,8 +9,8 @@ from rest_framework.response import Response
 from rest_framework.status import HTTP_201_CREATED
 
 from api.serializers import FileUploadSerializer
-from api.utils.labels_ingest import ingest_label_data
-from api.utils.labels_parser import parse_label_set_metadata, parse_labels
+from api.services.ingest.labels_ingest import ingest_label_data
+from api.services.ingest.labels_parser import parse_label_set_metadata, parse_labels
 
 
 @extend_schema(tags=["Ingest"])

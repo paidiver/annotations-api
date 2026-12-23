@@ -65,7 +65,7 @@ class UploadLabelsViewTests(AuthenticatedAPITestCase):
         return SimpleUploadedFile(
             "test_labels.xlsx",
             file_stream.getvalue(),
-            content_type=("application/vnd.openxmlformats-officedocument." "spreadsheetml.sheet"),
+            content_type=("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"),
         )
 
     def assert_problem_error(
@@ -226,7 +226,7 @@ class UploadLabelsViewTests(AuthenticatedAPITestCase):
         upload = SimpleUploadedFile(
             "labels.xlsx",
             b"not an Excel workbook",
-            content_type=("application/vnd.openxmlformats-officedocument." "spreadsheetml.sheet"),
+            content_type=("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"),
         )
 
         response = self.client.post(
@@ -257,7 +257,7 @@ class UploadLabelsViewTests(AuthenticatedAPITestCase):
         upload = SimpleUploadedFile(
             "labels.xlsx",
             file_stream.getvalue(),
-            content_type=("application/vnd.openxmlformats-officedocument." "spreadsheetml.sheet"),
+            content_type=("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"),
         )
 
         response = self.client.post(
@@ -289,7 +289,7 @@ class UploadLabelsViewTests(AuthenticatedAPITestCase):
         self.assert_problem_error(
             response,
             "file",
-            ("Error parsing label-set template: " "label-set-name is required"),
+            ("Error parsing label-set template: label-set-name is required"),
         )
 
     @patch("api.views.ingest_labels.ingest_label_data")

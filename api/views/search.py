@@ -3,13 +3,16 @@
 from __future__ import annotations
 
 import uuid
+from datetime import UTC, datetime
 
 from django.db.models import CharField, F, Q, QuerySet, Value
 from django.db.models.functions import Coalesce
+from django.http import HttpResponse
 from drf_spectacular.types import OpenApiTypes
-from drf_spectacular.utils import OpenApiParameter, extend_schema
+from drf_spectacular.utils import OpenApiParameter, OpenApiResponse, extend_schema
 from rest_framework import status
 from rest_framework.decorators import action
+from rest_framework.renderers import JSONRenderer
 from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.viewsets import GenericViewSet
@@ -18,9 +21,29 @@ from api.models.annotation import Annotation
 from api.models.annotation_set import AnnotationSet
 from api.models.base import DeploymentEnum, FaunaAttractionEnum, MarineZoneEnum
 from api.models.image_set import ImageSet
+from api.renderers import ZipRenderer
 from api.responses import collection_response
-from api.serializers.search import AnnotationExportData, GroupedSearchResultRow, PaginatedSearchResult
-from api.services.cached_worms_client import CachedWoRMSClient
+from api.serializers.export import (
+    AnnotationExportData,
+    ObisValidationErrorResponse,
+)
+from api.serializers.search import (
+    GroupedSearchResultRow,
+    PaginatedSearchResult,
+)
+from api.services.cached_worms_client import (
+    get_aphia_ids_by_name_part,
+    get_aphia_ids_info,
+    get_descendant_aphia_ids,
+)
+from api.services.obis.archive import (
+    ObisArchiveValidationError,
+    ValidationReport,
+    build_obis_archive,
+)
+from api.services.obis.eml import build_obis_eml
+from api.services.obis.export import ObisTableBuildError, build_obis_tables
+from api.services.obis.validator_client import add_obis_tool_validation
 
 MIN_CHARS_FOR_PARTIAL_MATCH = 3
 
@@ -220,6 +243,17 @@ GROUPED_SEARCH_PARAMS = [*SEARCH_PARAMS, *PAGINATION_PARAMS]
 LIST_SEARCH_PARAMS = [*SEARCH_PARAMS, *PAGINATION_PARAMS, *EXPORT_PARAMS]
 
 
+def _obis_validation_error_response(report: ValidationReport) -> Response:
+    """Return an actionable problem response without producing a partial archive."""
+    return Response(
+        {
+            "detail": "The matching records failed OBIS archive validation.",
+            "validation_report": report,
+        },
+        status=status.HTTP_422_UNPROCESSABLE_ENTITY,
+    )
+
+
 @extend_schema(tags=["Annotation Search"])
 class AnnotationSearchViewSet(GenericViewSet):
     """ViewSet for searching Annotations."""
@@ -381,6 +415,96 @@ class AnnotationSearchViewSet(GenericViewSet):
             }
         )
 
+    @extend_schema(
+        parameters=SEARCH_PARAMS,
+        responses={
+            (200, "application/zip"): OpenApiResponse(
+                response=OpenApiTypes.BINARY,
+                description="Darwin Core Archive ZIP containing the Event, Occurrence, and eMoF tables.",
+            ),
+            (422, "application/problem+json"): OpenApiResponse(
+                response=ObisValidationErrorResponse,
+                description="Validation report for records that prevent archive generation.",
+            ),
+        },
+        description=(
+            "Build an OBIS Darwin Core Archive from annotations matching the same filters as search. "
+            "Invalid records block the archive and return a validation report."
+        ),
+    )
+    @action(
+        detail=False,
+        methods=["get"],
+        url_path="export/obis",
+        renderer_classes=[ZipRenderer, JSONRenderer],
+    )
+    def export_obis(self, request: Request) -> Response | HttpResponse:
+        """Return a validated OBIS Darwin Core Archive for matching annotations."""
+        validation_error = self._validate_search_params(request)
+        if validation_error is not None:
+            return validation_error
+
+        aphia_ids_info = self._get_all_aphia_ids_from_request(request)
+        if isinstance(aphia_ids_info, Response):
+            return aphia_ids_info
+
+        filtered_queryset = self._get_filtered_queryset(
+            aphia_ids=list(aphia_ids_info),
+            request=request,
+        )
+        try:
+            tables = build_obis_tables(filtered_queryset)
+        except ObisTableBuildError as exc:
+            report: ValidationReport = {
+                "archive_checks_passed": False,
+                "summary": {
+                    "event_count": None,
+                    "occurrence_count": None,
+                    "extendedmeasurementorfact_count": None,
+                    "error_count": 1,
+                    "warning_count": 0,
+                },
+                "errors": [
+                    {
+                        "table": "event" if exc.field == "image" else "occurrence",
+                        "record_id": exc.record_id,
+                        "field": exc.field,
+                        "code": "invalid_source_record",
+                        "message": str(exc),
+                    }
+                ],
+                "warnings": [],
+                "metadata_warnings": [],
+                "publication_ready": None,
+                "obis_tool_validation": {"status": "not_run", "checks_passed": None, "warning": None, "report": None},
+            }
+            return _obis_validation_error_response(report)
+        try:
+            eml_xml, metadata_warnings = build_obis_eml(
+                tables,
+                title=f"PAIDIVER annotations search export ({len(tables['occurrence'])} occurrences)",
+                citation=(
+                    f"PAIDIVER Annotations API search export, {len(tables['occurrence'])} occurrences, "
+                    f"generated {datetime.now(UTC).date().isoformat()}."
+                ),
+                method_descriptions=sorted(
+                    {
+                        str(row.get(field))
+                        for row in tables["event"]
+                        for field in ("samplingProtocol",)
+                        if row.get(field)
+                    }
+                ),
+            )
+            archive, _ = build_obis_archive(tables, eml_xml=eml_xml, metadata_warnings=metadata_warnings)
+            archive = add_obis_tool_validation(archive)
+        except ObisArchiveValidationError as exc:
+            return _obis_validation_error_response(exc.report)
+
+        response = HttpResponse(archive, content_type="application/zip")
+        response["Content-Disposition"] = 'attachment; filename="obis-dwca.zip"'
+        return response
+
     def _get_filtered_queryset(self, aphia_ids: list[int], request: Request) -> QuerySet:
         """Get a filtered queryset of Annotation rows for the search request.
 
@@ -396,7 +520,15 @@ class AnnotationSearchViewSet(GenericViewSet):
         return Annotation.objects.filter(filters)
 
     def _apply_search_ordering(self, queryset: QuerySet, request: Request) -> QuerySet:
-        """Order annotation rows by a validated field, with stable ties for pagination."""
+        """Order annotation rows by a validated field, with stable ties for pagination.
+
+        Args:
+            queryset (QuerySet): A filtered queryset of Annotation rows.
+            request (Request): The incoming HTTP request containing the order_by query parameter.
+
+        Returns:
+            QuerySet: An ordered queryset of Annotation rows.
+        """
         order_by = request.query_params.get("order_by")
         if order_by is None:
             return queryset
@@ -818,12 +950,12 @@ class AnnotationSearchViewSet(GenericViewSet):
         an error.
         """
         aphia_ids = self._get_aphia_ids_from_query(request, "aphia_ids[]")
-        aphia_ids_info = _get_aphia_ids_info(aphia_ids)
+        aphia_ids_info = get_aphia_ids_info(aphia_ids)
         name_part = request.query_params.get("name_part")
         include_descendants = request.query_params.get("include_descendants", "false").lower() == "true"
         if name_part:
             name_part = name_part.strip()
-            aphia_ids_info.update(_get_aphia_ids_by_name_part(name_part) or {})
+            aphia_ids_info.update(get_aphia_ids_by_name_part(name_part) or {})
 
         if not aphia_ids_info:
             return (
@@ -836,20 +968,36 @@ class AnnotationSearchViewSet(GenericViewSet):
             )
 
         if include_descendants:
-            descendant_ids_info = _get_descendant_aphia_ids(aphia_ids) or {}
+            descendant_ids_info = get_descendant_aphia_ids(aphia_ids) or {}
             aphia_ids_info.update(descendant_ids_info)
 
         return aphia_ids_info
 
     def _get_float_query_param(self, request: Request, name: str) -> float | None:
-        """Extract a float query parameter."""
+        """Extract a float query parameter.
+
+        Args:
+            request (Request): The incoming HTTP request.
+            name (str): The name of the query parameter to extract.
+
+        Returns:
+            float | None: The float value of the query parameter, or None if not provided or invalid.
+        """
         value = request.query_params.get(name)
         if value in (None, ""):
             return None
         return float(value)
 
     def _get_aphia_ids_from_query(self, request: Request, name: str) -> list[int]:
-        """Extract and validate a list of integer query parameter values."""
+        """Extract and validate a list of integer query parameter values.
+
+        Args:
+            request (Request): The incoming HTTP request.
+            name (str): The name of the query parameter to extract.
+
+        Returns:
+            list[int]: A list of valid integer values extracted from the query parameter.
+        """
         raw_ids = request.query_params.getlist(name)
         aphia_ids = []
         for value in raw_ids:
@@ -860,7 +1008,15 @@ class AnnotationSearchViewSet(GenericViewSet):
         return aphia_ids
 
     def _get_uuid_list_query_param(self, request: Request, name: str) -> list[uuid.UUID]:
-        """Extract and validate a list of UUID query parameter values."""
+        """Extract and validate a list of UUID query parameter values.
+
+        Args:
+            request (Request): The incoming HTTP request.
+            name (str): The name of the query parameter to extract.
+
+        Returns:
+            list[uuid.UUID]: A list of valid UUID values extracted from the query parameter.
+        """
         raw_ids = request.query_params.getlist(name)
         uuids = []
         for value in raw_ids:
@@ -920,70 +1076,12 @@ class AnnotationSearchViewSet(GenericViewSet):
         }
 
     def _disable_pagination_requested(self, request: Request) -> bool:
-        """Return whether pagination should be disabled for this request."""
+        """Return whether pagination should be disabled for this request.
+
+        Args:
+            request (Request): The incoming HTTP request.
+
+        Returns:
+            bool: True if pagination should be disabled, False otherwise.
+        """
         return request.query_params.get("disable_pagination", "false").lower() == "true"
-
-
-def _get_descendant_aphia_ids(aphia_ids: list[int]) -> dict[dict]:
-    """Get descendant AphiaIDs for a list of AphiaIDs.
-
-    Args:
-        aphia_ids (list[int]): List of AphiaIDs to get descendants for.
-
-    Returns:
-        dict[dict]: A dictionary mapping AphiaIDs to their details.
-    """
-    client = CachedWoRMSClient()
-    return_dict = {}
-    details_list = client.descendants_aphia_ids(aphia_ids) or []
-    for detail in details_list:
-        return_dict[detail["AphiaID"]] = {
-            "aphia_id": detail["AphiaID"],
-            "scientific_name": detail["scientificname"],
-            "rank": detail["rank"],
-        }
-    return return_dict
-
-
-def _get_aphia_ids_by_name_part(name_part: str) -> dict[dict]:
-    """Get AphiaIDs for a given name part.
-
-    Args:
-        name_part (str): The name part to search for.
-
-    Returns:
-        dict[dict] | None: A dictionary mapping AphiaIDs to their details.
-    """
-    client = CachedWoRMSClient()
-    return_dict = {}
-    details_list = client.aphia_ids_by_name_part(name_part, combine_vernaculars=True, id_only=False) or []
-    for detail in details_list:
-        return_dict[detail["aphia_id"]] = {
-            "aphia_id": detail["aphia_id"],
-            "scientific_name": detail["scientific_name"],
-            "rank": detail["rank"],
-        }
-    return return_dict
-
-
-def _get_aphia_ids_info(aphia_ids: list[int]) -> dict[dict]:
-    """Get aphia IDs and their details from the WoRMS API.
-
-    Args:
-        aphia_ids (list[int]): List of AphiaIDs to get scientific names for.
-
-    Returns:
-        dict[dict]: A dictionary mapping AphiaIDs to their details, including scientific names.
-    """
-    if not aphia_ids:
-        return {}
-    client = CachedWoRMSClient()
-    return_dict = {}
-    details_list = client.get_taxa(aphia_ids) or []
-    for detail in details_list:
-        return_dict[detail["AphiaID"]] = {
-            "aphia_id": detail["AphiaID"],
-            "scientific_name": detail["scientificname"],
-            "rank": detail["rank"],
-        }
-    return return_dict

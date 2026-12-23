@@ -12,6 +12,7 @@ The API stores image sets, annotation sets, images, annotations, labels, and the
 
 * [API examples](docs/API_EXAMPLES.md)
 * [Deployment guide](docs/DEPLOYMENT.md)
+* [OBIS validator service](docs/OBIS_VALIDATOR.md)
 * [Database schema](https://paidiver.github.io/annotations-api/database/)
 
 ## Requirements
@@ -41,10 +42,10 @@ The API stores image sets, annotation sets, images, annotations, labels, and the
 │       └── wait-for-it.sh
 ├── deployment/
 │   └── charts/api/       # Helm chart
+├── obis-validator-service/ # Internal obistools validation service
 ├── manage.py
 ├── pyproject.toml      # Project metadata & dependencies (uv)
 ├── uv.lock         # Locked dependency versions
-├── tox.ini             # Test, lint, and format automation
 ├── ruff.toml           # Ruff configuration
 ├── README.md
 ├── LICENSE
@@ -64,6 +65,14 @@ Key points:
 ### Database Schema
 
 For detailed information about the database, see the [database documentation](https://paidiver.github.io/annotations-api/database/), which is generated automatically using SchemaSpy.
+
+### OBIS validator service
+
+A separate internal microservice runs official `obistools` checks for Darwin
+Core Archives submitted to the authenticated OBIS validation endpoint. The
+Django API is its only application-facing caller; the service is not exposed
+through the public Ingress. See the [OBIS validator documentation](docs/OBIS_VALIDATOR.md)
+for its endpoints, safety limits, and deployment configuration.
 
 ### Deployment
 
@@ -100,6 +109,10 @@ DJANGO_CORS_ALLOW_ALL=1 # Allow all CORS origins (set to 0 in production)
 WORMS_API_BASE_URL=https://marinespecies.org/rest # Base URL for the WoRMS API
 CACHED_WORMS_API_BASE_URL=https://worms-cache.paidiver.site/api # Base URL for the cached WoRMS API (can point to local instance if needed)
 CACHED_WORMS_API_TOKEN=mysecrettoken # Token for authenticating with the cached WoRMS API
+OBIS_VALIDATOR_URL=http://obis-validator:8080 # Internal OBIS validator service URL
+OBIS_VALIDATOR_TIMEOUT_SECONDS=120 # Timeout for OBIS validator service requests
+OBIS_VALIDATOR_MAX_UPLOAD_BYTES=52428800 # Maximum size of uploaded archives (50 MiB)
+OBIS_VALIDATOR_MAX_EXPANDED_BYTES=262144000 # Maximum size of uncompressed archives (250 MiB)
 ```
 
 2. Build and run the stack
@@ -121,6 +134,7 @@ This will:
 * Start PostgreSQL/PostGIS
 * Run Django migrations
 * Start the Django development server
+* Start the internal OBIS validator service
 
 3. Test the API
 
@@ -193,7 +207,6 @@ Apply migrations:
 docker compose -f docker/docker-compose.yml exec api python manage.py migrate
 ```
 
-
 ### API Token Generation
 
 This project is configured to use [TokenAuthentication](https://www.django-rest-framework.org/api-guide/authentication/#tokenauthentication)
@@ -240,13 +253,14 @@ uv run --locked python manage.py seed_demo_data \
 
 ### Formatting
 
-Format code using Ruff:
+Format code using Ruff through `uv`:
 
 ```bash
-uv run --locked --group test tox -e format
+uv sync --locked --only-group lint
+uv run --locked --only-group lint ruff format .
 
-# or using Docker
-docker compose -f docker/docker-compose.yml run --rm api tox -e format
+# Compose builds the development image with Ruff and pytest installed.
+docker compose -f docker/docker-compose.yml run --build --rm api ruff format .
 ```
 
 ### Linting
@@ -254,27 +268,29 @@ docker compose -f docker/docker-compose.yml run --rm api tox -e format
 Run lint checks:
 
 ```bash
-uv run --locked --group test tox -e lint
+uv run --locked --only-group lint ruff check .
+uv run --locked --only-group lint ruff format --check .
 
-# or using Docker
-docker compose -f docker/docker-compose.yml run --rm api tox -e lint
+# Compose builds the development image with Ruff and pytest installed.
+docker compose -f docker/docker-compose.yml run --build --rm api ruff check .
+docker compose -f docker/docker-compose.yml run --build --rm api ruff format --check .
 ```
 
 ### Tests
 
-Run the test suite with coverage:
+Run the Django test suite with pytest:
 
 ```bash
-uv run --locked --group test tox
+docker compose -f docker/docker-compose.yml run --build --rm api pytest -ra -v
 ```
 
-or explicitly:
+The Compose command starts the PostGIS database dependency. For a local Python
+environment, start the database first, then run:
 
 ```bash
-docker compose -f docker/docker-compose.yml run --rm api tox -e py313
+uv sync --locked --no-default-groups --group test
+uv run --locked --no-default-groups --group test pytest -ra -v
 ```
-
-Coverage reports are written to `coverage_reports/`.
 
 ## API Examples
 

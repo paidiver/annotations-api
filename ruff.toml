@@ -15,7 +15,6 @@ exclude = [
     ".pytype",
     ".ruff_cache",
     ".svn",
-    ".tox",
     ".venv",
     ".vscode",
     "__pypackages__",
@@ -60,7 +59,10 @@ explicit-preview-rules = true
 # Allow fix for all enabled rules (when `--fix`) is provided.
 fixable = ["ALL"]
 
-ignore = ["D105", "D107"]  # Ignore missing docstring in magic method and missing docstring in __init__
+ignore = ["D105", "D107", "UP042"]  # Keep the existing string enum base for Django fields.
+
+[lint.per-file-ignores]
+"api/tests/**/*.py" = ["PLC0415"]
 
 [lint.pydocstyle]
 convention = "google"

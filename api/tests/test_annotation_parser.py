@@ -5,7 +5,7 @@ from uuid import UUID
 
 import pandas as pd
 
-from api.utils.annotations_parser import (
+from api.services.ingest.annotations_parser import (
     SpreadsheetValue,
     parse_annotation_data,
     parse_annotation_models,
@@ -53,7 +53,7 @@ def make_annotation_set_dataframe() -> pd.DataFrame:
             ["annotation-set-creators", "Alice Example, Bob Example"],
             [
                 None,
-                "https://orcid.org/0000-0001-0000-0001, " "https://orcid.org/0000-0002-0000-0002",
+                "https://orcid.org/0000-0001-0000-0001, https://orcid.org/0000-0002-0000-0002",
             ],
             ["annotation-set-pi", "Pat Example"],
             [None, "https://orcid.org/0000-0003-0000-0003"],
@@ -665,7 +665,7 @@ class AnnotationDataParserTests(TestCase):
         row = make_annotation_row()
         row[9] = "Mask"
         row[10] = None
-        row[20] = '{"encoding": "rle", "width": 100, ' '"height": 50, "counts": "test"}'
+        row[20] = '{"encoding": "rle", "width": 100, "height": 50, "counts": "test"}'
 
         result = parse_annotation_data(make_annotations_dataframe([row]))
 

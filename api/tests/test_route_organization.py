@@ -22,12 +22,24 @@ class RouteOrganizationTests(SimpleTestCase):
             ("/api/annotations/search/", "get", "Annotation Search", False),
             ("/api/annotations/search/grouped/", "get", "Annotation Search", False),
             ("/api/annotations/search/export/", "get", "Annotation Search", False),
+            ("/api/annotations/search/export/obis/", "get", "Annotation Search", False),
+            ("/api/obis-validation/", "post", "OBIS", False),
         ]
         for path, method, tag, deprecated in routes:
             with self.subTest(path=path):
                 operation = paths[path][method]
                 self.assertEqual(operation["tags"], [tag])
                 self.assertEqual(operation.get("deprecated", False), deprecated)
+        obis_responses = paths["/api/annotations/search/export/obis/"]["get"]["responses"]
+        self.assertEqual(
+            obis_responses["200"]["content"]["application/zip"]["schema"],
+            {"type": "string", "format": "binary"},
+        )
+        self.assertIn("application/problem+json", obis_responses["422"]["content"])
+        self.assertEqual(
+            obis_responses["422"]["content"]["application/problem+json"]["schema"]["$ref"],
+            "#/components/schemas/ObisValidationErrorResponse",
+        )
         parameters = paths["/api/taxonomy/worms/taxa/"]["get"]["parameters"]
         name_part = next(parameter for parameter in parameters if parameter["name"] == "name_part")
         self.assertEqual(name_part["in"], "query")
@@ -36,6 +48,8 @@ class RouteOrganizationTests(SimpleTestCase):
     def test_export_reverse_uses_canonical_url(self) -> None:
         """Keep the existing reverse name pointing at the new export URL."""
         self.assertEqual(reverse("search-export-data"), "/api/annotations/search/export/")
+        self.assertEqual(reverse("search-export-obis"), "/api/annotations/search/export/obis/")
+        self.assertEqual(reverse("obis-validation"), "/api/obis-validation/")
 
     def test_removed_routes_do_not_resolve(self) -> None:
         """Removed aliases must neither resolve nor appear in the schema."""

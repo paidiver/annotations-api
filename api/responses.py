@@ -48,6 +48,7 @@ def problem_details(data: Any, status_code: int) -> dict:
         405: "method_not_allowed",
         415: "unsupported_media_type",
         429: "throttled",
+        422: "export_validation_failed",
         500: "internal_error",
         502: "upstream_failed",
         504: "upstream_timeout",
@@ -61,12 +62,14 @@ def problem_details(data: Any, status_code: int) -> dict:
         errors = field_errors(data)
         detail = "One or more request parameters are invalid."
     elif isinstance(data, dict):
-        extra = {key: value for key, value in data.items() if key not in {"detail", "error"}}
+        extra = {key: value for key, value in data.items() if key not in {"detail", "error", "validation_report"}}
         if extra:
             errors = field_errors(extra)
     result = {"type": "about:blank", "title": title, "status": status_code, "detail": str(detail), "code": code}
     if errors:
         result["errors"] = errors
+    if isinstance(data, dict) and "validation_report" in data:
+        result["validation_report"] = data["validation_report"]
     return result
 
 

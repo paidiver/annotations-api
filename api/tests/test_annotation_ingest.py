@@ -11,7 +11,7 @@ from api.factories.image_set import ImageSetFactory
 from api.factories.label import LabelFactory
 from api.factories.label_set import LabelSetFactory
 from api.models import Annotation, AnnotationSet
-from api.utils.annotations_ingest import ingest_annotation_data
+from api.services.ingest.annotations_ingest import ingest_annotation_data
 
 
 def make_annotation_data(
