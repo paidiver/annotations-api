@@ -25,8 +25,8 @@ class ObisExportEndpointTests(SimpleTestCase):
         )
         self.url = reverse("search-export-obis")
 
-    @patch("api.views.search.add_independent_validation", return_value=b"zip-content")
-    @patch("api.views.search.build_obis_archive", return_value=(b"zip-content", {"archive_valid": True}))
+    @patch("api.views.search.add_obis_tool_validation", return_value=b"zip-content")
+    @patch("api.views.search.build_obis_archive", return_value=(b"zip-content", {"archive_checks_passed": True}))
     @patch(
         "api.views.search.build_obis_tables",
         return_value={"event": [], "occurrence": [], "extendedmeasurementorfact": []},
@@ -39,7 +39,7 @@ class ObisExportEndpointTests(SimpleTestCase):
         mocked_filtered_queryset: Mock,
         mocked_build_tables: Mock,
         mocked_build_archive: Mock,
-        mocked_independent_validation: Mock,
+        mocked_obis_tool_validation: Mock,
     ) -> None:
         """The OBIS action uses common filters and returns an attachment ZIP."""
         request = self.factory.get(
@@ -61,13 +61,13 @@ class ObisExportEndpointTests(SimpleTestCase):
         mocked_build_tables.assert_called_once_with(mocked_filtered_queryset.return_value)
         mocked_build_archive.assert_called_once()
         self.assertEqual(mocked_build_archive.call_args.args[0], mocked_build_tables.return_value)
-        mocked_independent_validation.assert_called_once_with(b"zip-content")
+        mocked_obis_tool_validation.assert_called_once_with(b"zip-content")
 
     @patch(
         "api.views.obis_validation.validate_obis_archive",
         return_value={"checks_passed": True, "tool": "iobis/obistools"},
     )
-    def test_uploaded_archive_is_sent_to_independent_validator(self, mocked_validate: Mock) -> None:
+    def test_uploaded_archive_is_sent_for_obis_tool_validation(self, mocked_validate: Mock) -> None:
         """The public validation action accepts one multipart ZIP and returns its report."""
         from api.views.obis_validation import ObisValidationView
 
@@ -100,7 +100,7 @@ class ObisExportEndpointTests(SimpleTestCase):
     ) -> None:
         """Blocking table validation returns a 422 report and no ZIP body."""
         report = {
-            "archive_valid": False,
+            "archive_checks_passed": False,
             "summary": {
                 "event_count": 1,
                 "occurrence_count": 1,
@@ -120,7 +120,7 @@ class ObisExportEndpointTests(SimpleTestCase):
             "warnings": [],
             "metadata_warnings": [],
             "publication_ready": None,
-            "independent_validation": {"status": "not_run", "checks_passed": None, "warning": None, "report": None},
+            "obis_tool_validation": {"status": "not_run", "checks_passed": None, "warning": None, "report": None},
         }
         mocked_build_archive.side_effect = ObisArchiveValidationError(report)
         request = self.factory.get(self.url, {"aphia_ids[]": "1001"})

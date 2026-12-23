@@ -168,7 +168,7 @@ ObisValidationWarnings = inline_serializer(
 ObisValidationReport = inline_serializer(
     name="ObisValidationReport",
     fields={
-        "archive_valid": serializers.BooleanField(),
+        "archive_checks_passed": serializers.BooleanField(),
         "summary": inline_serializer(
             name="ObisValidationSummary",
             fields={
@@ -183,7 +183,7 @@ ObisValidationReport = inline_serializer(
         "warnings": ObisValidationWarnings,
         "metadata_warnings": serializers.ListField(child=serializers.CharField()),
         "publication_ready": serializers.BooleanField(allow_null=True),
-        "independent_validation": serializers.JSONField(),
+        "obis_tool_validation": serializers.JSONField(),
     },
 )
 
@@ -202,6 +202,6 @@ ObisValidationErrorResponse = inline_serializer(
 
 
 class ObisArchiveUpload(serializers.Serializer):
-    """A Darwin Core Archive submitted for independent OBIS validation."""
+    """A Darwin Core Archive submitted for OBIS tool validation."""
 
     file = serializers.FileField(help_text="OBIS Darwin Core Archive ZIP file.")

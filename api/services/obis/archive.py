@@ -143,13 +143,13 @@ class ValidationSummary(TypedDict):
 class ValidationReport(TypedDict):
     """Machine-readable validation results for the archive."""
 
-    archive_valid: bool
+    archive_checks_passed: bool
     summary: ValidationSummary
     errors: list[ValidationIssue]
     warnings: list[ValidationIssue]
     metadata_warnings: list[str]
     publication_ready: bool | None
-    independent_validation: dict[str, object]
+    obis_tool_validation: dict[str, object]
 
 
 class ObisArchiveValidationError(ValueError):
@@ -235,13 +235,13 @@ def validate_obis_tables(tables: ObisTables) -> ValidationReport:
         "warning_count": warning_count,
     }
     return {
-        "archive_valid": error_count == 0,
+        "archive_checks_passed": error_count == 0,
         "summary": summary,
         "errors": errors.items,
         "warnings": warnings.items,
         "metadata_warnings": [],
         "publication_ready": None,
-        "independent_validation": {"status": "not_run", "checks_passed": None, "warning": None, "report": None},
+        "obis_tool_validation": {"status": "not_run", "checks_passed": None, "warning": None, "report": None},
     }
 
 
@@ -704,8 +704,8 @@ def build_obis_archive(
             }
         )
     report["summary"]["error_count"] = len(report["errors"])
-    report["archive_valid"] = not report["errors"]
-    if not report["archive_valid"]:
+    report["archive_checks_passed"] = not report["errors"]
+    if not report["archive_checks_passed"]:
         raise ObisArchiveValidationError(report)
 
     archive = io.BytesIO()

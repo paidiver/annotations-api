@@ -1,63 +1,163 @@
-# OBIS validator service
+# OBIS archive validator
 
-The OBIS validator is a small internal Python and R microservice in
-`obis-validator-service/`. It runs selected checks from the official
-[`iobis/obistools`](https://github.com/iobis/obistools) project against a
-complete Darwin Core Archive produced by the Annotations API.
+The Annotations API has an internal OBIS tool validation service. It runs
+selected checks from the official
+[`iobis/obistools`](https://github.com/iobis/obistools) R package, together
+with additional checks tailored to this project's Event, Occurrence, and eMoF
+structure.
 
-The service is used after local validation during OBIS export generation and
-by `POST /api/obis-validation/`. Clients can upload an archive to that API
-endpoint; the Django API performs initial ZIP safety checks and forwards the
-raw archive to the validator. The validator is not published through the
-application Ingress.
+The service checks a ZIP that already passed the API's archive checks. It
+is used in two places:
 
-## Endpoints
+- During export, after the API has built and passed its archive checks.
+- Through the API upload endpoint `POST /api/obis-validation/`.
 
-The internal service exposes:
+The OBIS tool validator is an internal service. The Django API calls it over the cluster
+network, as this services is not public available.
 
-* `GET /healthz` for container health checks.
-* `POST /validate` for an `application/zip` Darwin Core Archive.
+## What is validated
 
-The Helm chart creates a ClusterIP Service for communication from the Django
-pod. It does not create an Ingress, LoadBalancer, or NodePort for the validator.
-The application connects through `OBIS_VALIDATOR_URL`, which defaults to the
-release-local service address in Helm.
+Validation has three layers, each with a different purpose.
 
-## Validation and safety limits
+### 1. Request and ZIP safety in Python
 
-Before invoking R, the service rejects absolute or parent-traversing ZIP paths,
-missing required archive files, oversized uploads, and archives whose expanded
-size exceeds the configured limit. R execution also has a timeout.
+The HTTP service checks the request before starting R:
+
+1. The request must use `Content-Type: application/zip` and include a positive
+   content length within `VALIDATOR_MAX_UPLOAD_BYTES`.
+2. The body is written to a temporary archive file.
+3. ZIP member names are checked for absolute paths and `..` path traversal so
+   extraction cannot write outside the temporary directory.
+4. The total uncompressed size must not exceed `VALIDATOR_MAX_EXPANDED_BYTES`.
+5. The required archive members must exist: `event.csv`, `occurrence.csv`,
+   `extendedmeasurementorfact.csv`, and `meta.xml`.
+6. R is run with a timeout. A timeout returns HTTP 504. A malformed/incomplete
+   request returns HTTP 400. An R execution or report parsing failure returns
+   HTTP 500.
+
+These are safety and completeness checks. They do not decide if the data meets
+OBIS recommendations.
+
+### 2. Official obistools checks in R
+
+The R script loads the three CSV tables and runs these package checks:
+
+| Check | Input | Why it is run |
+| --- | --- | --- |
+| `check_eventids` | Event | Confirms Event identifiers and parent links can be resolved by obistools. |
+| `check_extension_eventids` | Event + Occurrence | Confirms Occurrences refer to Events. |
+| `check_extension_eventids` | Event + eMoF | Confirms measurements refer to Events. |
+| `check_fields` | Occurrences joined to Event date/location/depth fields | Checks OBIS field conventions and recommendation-level completeness. Parent Event values are first inherited by child Events for this check. |
+| `check_eventdate` | Occurrences joined to Event date | Checks date values associated with occurrences. |
+
+If `scientificNameID` is missing, the finding is reported as a warning because OBIS strongly recommends the identifier, while the export allows it to be absent. If it is present but invalid, the validation finding remains an error. This keeps the OBIS tool result consistent with the export contract.
+
+### 3. Project-specific semantic checks in R
+
+The script adds checks that are not fully covered by the package calls:
+
+- **Absolute URI fields:** populated `locationID`, `scientificNameID`,
+  `identifiedByID`, `associatedMedia`, `associatedReferences`,
+  `measurementTypeID`, and `measurementUnitID` values must look like absolute
+  URIs. Multi-value reference fields are split on `|` and each value is
+  checked.
+- **Event type and hierarchy:** root Events should use `type=Event`; image
+  children should use `type=StillImage`; child Events must link directly to a
+  root Event, not to another child. The current code reports type convention
+  mismatches as warnings, and a nested child relationship as an error.
+- **Inherited Event values:** missing date, coordinates, and depth values on
+  child Events can be inherited from parent Events before Occurrence field and
+  date checks. The archive rows themselves are not changed.
+- **eMoF values and units:** `measurementValue` must be numeric, finite, and
+  non-negative. `image area` must use `Square metres` and the P06 UMSQ URI;
+  `annotation dimension` must use `Pixels` and the P06 PIXY URI. Unsupported
+  measurement types are errors.
+- **eMoF links:** image-area rows must not identify an Occurrence.
+  Annotation-dimension rows must identify an existing Occurrence and use the
+  same Event as that Occurrence.
+
+### Checks deliberately outside this validator
+
+The R report lists `check_onland`, `check_depth`, `match_taxa`, and
+`metadata_xsd_validation` as excluded checks. The selected package checks do
+not perform those tasks here. In particular, this service does not look up
+names against live WoRMS, certify that a coordinate is offshore, or validate
+EML against an external XSD. The API's archive checks validate generated
+`meta.xml` and `eml.xml` structure, but do not claim full XSD validation.
+
+In the tool report, `checks_passed` is true when no finding has severity
+`error`. Warnings can
+remain. It means this validator's selected checks passed: the tool found no
+errors. It is not a
+publication-readiness certificate. The response includes a `scope` object
+listing checks and exclusions so consumers can interpret the result.
+
+## Validation response
+
+A successful request returns a JSON report with:
+
+- `checks_passed`: whether the selected OBIS tool checks found errors;
+- `publication_ready`: `null`, because this service does not certify
+  publication readiness;
+- `tool` and `tool_version`: validator identity and pinned obistools source
+  reference when configured;
+- `scope`: checks run, checks excluded, and notes about severity handling;
+- `summary`: Event, Occurrence, and eMoF row counts plus error and warning
+  counts;
+- `issues`: one entry per finding, including check, table, severity, field,
+  row, and message.
+
+Row numbers are R's one-based data row positions after the CSV header. A
+finding without one specific row can have a null row value.
+
+## Service endpoints and deployment
+
+The internal service provides:
+
+- `GET /healthz` for container health checks;
+- `POST /validate` for a raw `application/zip` archive.
+
+### Limits
 
 | Setting | Default | Purpose |
 | --- | ---: | --- |
-| `VALIDATOR_PORT` | `8080` | Internal HTTP port |
-| `VALIDATOR_MAX_UPLOAD_BYTES` | `52428800` | Maximum compressed upload size |
-| `VALIDATOR_MAX_EXPANDED_BYTES` | `262144000` | Maximum total expanded size |
-| `VALIDATOR_TIMEOUT_SECONDS` | `120` | Maximum R validation duration |
+| `VALIDATOR_PORT` | `8080` | Internal HTTP port. |
+| `VALIDATOR_MAX_UPLOAD_BYTES` | `52428800` | Maximum compressed archive size (50 MiB). |
+| `VALIDATOR_MAX_EXPANDED_BYTES` | `262144000` | Maximum total uncompressed ZIP size (250 MiB). |
+| `VALIDATOR_TIMEOUT_SECONDS` | `120` | Maximum duration of the R process. |
 
-The Django client has corresponding `OBIS_VALIDATOR_*` settings. Keep both
-sides aligned when overriding size or timeout limits. During export creation,
-the API attempts these independent checks after its local checks pass. A
-validator outage does not block the download; the archive's
-`validation-report.json` records `independent_validation.status: unavailable`
-and a warning.
+The Django API has corresponding `OBIS_VALIDATOR_*` settings for upload size,
+expanded size, and timeout. Keep both sides aligned when overriding limits.
 
-## Development workflow
+## How export uses the OBIS tool checks
+
+The export endpoint runs archive checks first. If they pass, the API attempts
+OBIS tool validation. If the service is unavailable or returns a request
+error, the API still returns the archive that passed its archive checks. Its
+`validation-report.json` records
+`obis_tool_validation.status: unavailable`, leaves
+`obis_tool_validation.checks_passed` unset, and includes a warning. A
+completed report is recorded under `obis_tool_validation.report` with
+`status: completed`.
+
+The upload endpoint reports an unavailable OBIS tool service as a gateway error
+because the caller explicitly requested those checks.
+
+## Development
 
 Docker Compose builds the validator from `docker/Dockerfile.obis-validator` and
-exposes it only to the shared container network:
+keeps it on the shared service network:
 
 ```bash
 docker compose -f docker/docker-compose.yml up --build obis-validator api
 ```
 
-Its health endpoint can be queried from the API container:
+From the API container, check its health endpoint with:
 
 ```bash
 docker compose -f docker/docker-compose.yml exec api \
   curl --fail http://obis-validator:8080/healthz
 ```
 
-CI publishes the dedicated image under the same GHCR package as the API, using
-the `obis-latest`, `obis-v*`, and `obis-<commit-sha>` tag families.
+The published image uses the `obis-latest`, `obis-v*`, and
+`obis-<commit-sha>` tag families.

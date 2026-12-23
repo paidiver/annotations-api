@@ -1,304 +1,379 @@
-# OBIS export mapping contract
+# OBIS export: structure, mappings, and assumptions
 
-This document expands the four-tab OBIS mapping workbook into the implemented
-contract for the Darwin Core Archive export. It records source fields,
-transformations, workbook corrections, missing-value handling, and decisions
-that remain deferred. The implementation builds the three table row
-collections from an already-filtered annotation queryset, validates their
-required values and links, validates generated XML metadata structure, and
-serializes valid data as a Darwin Core Archive.
+This guide describes the Darwin Core Archive (DwC-A) produced by the
+Annotations API. It explains the structure, mappings, assumptions used in
+the export, and what a warning or validation error means.
 
-The export is separate from the ordinary search response and existing JSON
-export. It contains
-`event.csv`, `occurrence.csv`, `extendedmeasurementorfact.csv`, and
-`meta.xml`, plus `validation-report.json`.
+The first mapping reference is the project workbook
+[`OBIS_Mapping_V2.xlsx`](OBIS_Mapping_V2.xlsx). It has four tabs:
 
-Both OBIS export routes include `eml.xml` and link it from `meta.xml`:
-`GET /api/annotations/search/export/obis/` creates metadata from the matching search result,
-and `GET /api/annotation_sets/{uuid}/export/obis/` uses the annotation set as the
-dataset identity and metadata source. The latter uses the existing
-AnnotationSet UUID as the stable source identity. Search exports and generated
-archive files have no persistent UUID or DOI because no publication record is
-stored; each archive is a point-in-time export.
+- **Event**: proposed Event columns and example parent/image rows.
+- **Occurrence**: proposed Occurrence columns and example annotation rows.
+- **eMoF**: proposed ExtendedMeasurementOrFact columns for image area and
+  annotation size.
+- **DwC Term definitions&Recommenda**: definitions, OBIS recommendation
+  ranks, and the proposed source-field mapping notes.
 
-## EML dataset metadata and assumptions
+The workbook is a mapping proposal, not the generated archive. The export
+contains CSV tables plus DwC-A and EML metadata. Where the workbook examples
+conflict with Darwin Core meaning or the application data model, this guide
+calls out the correction and the implemented rule.
 
-EML is generated for each archive. It defaults to English (`xml:lang="en"`,
-`language=eng`) and uses BODC as publisher, metadata provider, and contact.
-The contact address and email are BODC's public institutional details. Contact
-metadata is optional in source records, so it does not block export.
+## What the export represents
 
-For an AnnotationSet export, the dataset title is its name; its abstract (or
-objective fallback), creators, project, funding, and licence are copied when
-available. The AnnotationSet licence is authoritative. `copyright` is used as
-the available citation text only when populated. Otherwise EML gets a generated
-citation containing the title and export date, and the validation report
-warns that no source citation or persistent identifier was supplied.
+The export turns a filtered set of annotations (or an specific annotations-set)
+into three related tables:
 
-For a search export, the title and citation describe the dynamic query result.
-There is no single source licence when the matching annotations span sets with
-different licences, so no licence is asserted. Search metadata has no source
-creator or abstract unless they can be inferred from a single dataset; the
-implementation uses a generated record-count abstract and reports that
-assumption. A future publication workflow should accept explicit citation,
-abstract, and creator overrides and mint a persistent identifier before
-deposit.
+1. **Event** records where and when image collection happened. One Event
+   represents the image set, and one child Event represents each image.
+2. **Occurrence** records the taxon annotation made on an image. Each
+   annotation creates one Occurrence.
+3. **ExtendedMeasurementOrFact (eMoF)** records image-level or
+   annotation-level measurements when a numeric value exists.
 
-Taxonomic coverage is derived from distinct AphiaIDs in the exported
-Occurrences. The API sends those IDs to one authenticated bulk WoRMS-cache
-request. The cache resolves full parent chains in batched database queries;
-repeated taxa are looked up once per export. If the cache is unavailable, the
-archive still exports and `validation-report.json` records a warning; the EML
-taxonomic coverage section is omitted.
+The structure follows the project mapping described by Jen:
 
-Methods are composed from distinct non-empty image-set sampling protocol
-values, which include known platform, sensor, and acquisition details. The
-export does not invent field sampling or annotation quality-control methods
-that are absent from the source data. Projects and funding are included for
-AnnotationSet exports where populated.
+- image-set-level information is represented by a parent Event.
+- image-level information is represented by its child Events.
+- annotations information is represented by Occurrences
+- eMoF rows describe measurements that belong to an image or an annotation.
 
-No `ObisDatasetPublication` table is introduced. Therefore exports are
-non-persistent snapshots and cannot claim a registered DOI, a guaranteed
-immutable version, or repository publication status. The AnnotationSet UUID
-identifies the source set, not the generated archive version.
+The API creates this structure from its database records. It does not copy the
+spreadsheet template rows. Event and Occurrence IDs are built from database
+UUIDs and must be kept intact to preserve the links between tables.
 
-The workbook's recommendation ranks are retained below as guidance. They do
-not override the agreed transformations and corrections in this document.
+## Endpoints and dataset identity
 
-## Identifier hierarchy
+The OBIS export is available from two endpoints. Both return a Darwin Core Archive ZIP, but they differ in which annotations they include and where dataset metadata comes from.
 
-| Record | Identifier | Parent |
-| --- | --- | --- |
-| Image-set Event | Image-set UUID | None |
-| Image Event | `{image-set-uuid}:{image-uuid}` | Image-set UUID |
-| Occurrence | `{image-eventID}:{annotation-uuid}` | Image Event |
+### Search export
 
-Use canonical UUID text and a colon separator. The parent Event represents the
-image set; each child Event represents an image. Occurrence and eMoF rows point
-to the child image Event. These identifiers are stable for the lifetime of the
-corresponding database records.
+Exports the annotations matching the supplied search filters. Results can include annotations from one or more AnnotationSets.
 
-## Event core
+```text
+GET /api/annotations/search/export/obis/
+```
 
-The workbook contains one image-set row followed by image rows. Preserve that
-hierarchy with one parent Event and one child Event per image. Keep the parent
-row's date, location, depth, and uncertainty at image-set level; put
-image-specific values on each child. Repeat `institutionCode` and `datasetName`
-on parent and child rows so each event row remains interpretable on its own.
+Because a search result may combine records from different sets, it has no single source dataset identity or licence. Its metadata describes the generated search export.
 
-| Darwin Core term | Workbook rank | Source and mapping | Rule or qualification |
-| --- | --- | --- | --- |
-| `eventID` | Mandatory | `image-set-uuid`; image UUID | Parent: image-set UUID. Child: `{image-set-uuid}:{image-uuid}`. |
-| `type` | Mandatory if `parentEventID` exists | Event/image media type | Parent: `Event`. Child: `StillImage`, matching the workbook and the API's per-image records. Exporting a whole video resource as `MovingImage` is outside the current per-image mapping. |
-| `parentEventID` | Mandatory if it exists | `image-set-uuid` | Blank on the parent; image-set UUID on each child. |
-| `eventDate` | Mandatory | `image-set-start-datetime`; `image-datetime` | Parent: image-set start date/time. Child: image date/time. Serialize as ISO 8601. |
-| `decimalLatitude` | Mandatory | `image-set-latitude`; `image-latitude` | Parent: image-set latitude. Child: image latitude. Never swap with longitude. |
-| `decimalLongitude` | Mandatory | `image-set-longitude`; `image-longitude` | Parent: image-set longitude. Child: image longitude. Never swap with latitude. |
-| `minimumDepthInMeters` | Recommended | `image-altitude-meters` | Convert a below-sea-level camera Z-coordinate to positive-down depth; use the same value for minimum and maximum. |
-| `maximumDepthInMeters` | Recommended | `image-altitude-meters` | Same converted value as `minimumDepthInMeters`; this source is a camera-center Z-coordinate, not a sampled depth range. |
-| `coordinateUncertaintyInMeters` | Highly recommended | `image-coordinate-uncertainty-meters` | Use the corresponding image-set or image value. Keep blank when unknown; zero is invalid. |
-| `institutionCode` | Mandatory | Workbook constant `BODC` | `BODC` is approved as the institution code. |
-| `datasetName` | Mandatory | `image-set-name` | Use the image-set name on both parent and child rows. |
-| `footprintWKT` | Recommendable | Image-set min/max latitude and longitude | Put the image-set bounding box on the parent as WKT, using longitude as x and latitude as y. Do not emit a malformed polygon if bounds are incomplete or cross the antimeridian. |
-| `dataGeneralizations` | Highly recommended | Workbook proposes `image-quality` | Do not map image quality here: it does not describe data intentionally made less specific. Leave blank unless a real generalization is recorded. |
-| `eventRemarks` | Highly recommended | Image-set project, context, acquisition, quality, and scale reference; workbook also lists annotation-set context | Include available image-set values as labeled text. Annotation-set context is annotation metadata and should go in dataset metadata or an occurrence reference, not be attached to an Event where multiple annotation sets may differ. |
-| `samplingProtocol` | Highly recommended | Platform, sensor, acquisition settings, deployment, fauna attraction | Include available values as labeled text. Serialize acquisition settings as JSON within its labeled value. |
-| `locationID` | Highly recommended | Workbook example: Greater Haig Fras Marine Conservation Zone | The example is not a global constant. Leave blank unless a reliable location identifier is available. |
-| `locality` | Highly recommended | Workbook example: Northeast Atlantic | The example is not a global constant. Leave blank unless a reliable locality value is available. |
+### AnnotationSet export
 
-The model defines altitude as the camera-center Z-coordinate, positive above sea
-level and negative below it. Negate a negative value to produce positive-down
-depth. Do not export positive altitude as water depth. When depth is unavailable,
-leave it blank rather than inventing a value. The independent `obistools` field
-check reports missing depth as a recommendation warning.
+Exports all annotations belonging to the specified AnnotationSet and uses that set's available metadata to describe the dataset.
 
-For `eventRemarks` and `samplingProtocol`, serialize only known values as
-labeled components separated by semicolons. Do not create labels with empty
-values. The source fields include:
+```text
+GET /api/annotation_sets/{uuid}/export/obis/
+```
 
-- Event remarks: project, image-set context, acquisition type, image quality,
-  and scale reference.
-- Sampling protocol: platform and sensor name/URI, acquisition settings,
-  deployment method, and fauna attraction.
-- Annotation-set context: retained for the dataset/annotation metadata stage,
-  rather than copied onto each image Event.
+The AnnotationSet UUID identifies the source set. It does not identify a permanent version of the exported archive.
 
-## Occurrence extension
+Both exports are point-in-time snapshots. The API does not register a publication, mint a DOI or archive UUID, or guarantee that a later export will contain the same data.
 
-There is one Occurrence row per annotation. Names and identifiers describe the
-assigned taxon; reviewer and model fields describe how that identification was
-made or verified.
+The export applies two validation scopes:
 
-| Darwin Core term | Workbook rank | Source and mapping | Rule or qualification |
-| --- | --- | --- | --- |
-| `eventID` | Mandatory | Image UUID | Child image Event identifier. |
-| `occurrenceID` | Mandatory | Event ID and annotation UUID | `{eventID}:{annotation-uuid}`. |
-| `basisOfRecord` | Mandatory | `annotation-human-or-machine` | `human` → `HumanObservation`; `algorithm` and `combination` → `MachineObservation`. A reviewer is represented separately as verification. |
-| `occurrenceStatus` | Mandatory | Workbook value “Presence” | Emit the Darwin Core value `present`. |
-| `scientificName` | Mandatory | `label-lowest-taxonomic-name` | Use the taxonomic name, not the AphiaID and not the operational label name. Keep the qualifier separate. Missing name is an error. |
-| `scientificNameID` | Mandatory in workbook | `label-lowest-AphiaID` | Format as a WoRMS LSID (`urn:lsid:marinespecies.org:taxname:{AphiaID}`). Missing AphiaID is allowed with a warning, as agreed. |
-| `identificationQualifier` | Not explicitly listed | `label-identification-qualifier` | Preserve separately; do not append it to `scientificName`. |
-| `identifiedBy` | Highly recommended | Human reviewer; otherwise annotation creator | Image-set and annotation-set creators are not assumed to be taxon identifiers. Dataset creators belong in EML metadata unless they also identified the taxon. |
-| `identifiedByID` | Additional useful term | Reviewer/creator URI | Include the corresponding URI when available. |
-| `identificationVerificationStatus` | Highly recommended | Reviewer and annotation origin | Reviewer present → `ValidatedByHuman`; unreviewed algorithm/combination → `PredictedByMachine`; human without reviewer → blank. Numeric confidence is not a verification status. |
-| `identificationReferences` | Recommendable | Detection/classification model ID, name, version, handle, score type; label-set catalogue | Include available model provenance and catalogue URI as references. Multiple references use `|`. |
-| `catalogNumber` | Highly recommended | Workbook proposes label-set catalogue | Do not use the label-set catalogue as a catalog number. Leave blank unless an actual occurrence record/catalog number exists. |
-| `occurrenceRemarks` | Recommendable | `annotation-additional-info` | Copy when present. |
-| `associatedMedia` | Recommendable | Image handle | Link to the image when a usable handle exists. |
-| `associatedReferences` | Additional term agreed in discussion | Annotation-set related materials | Use related-material URIs, not `associatedMedia`. Multiple references use `|`. |
+- Archive checks validate table content, links, and generated XML. Blocking
+  findings prevent archive creation and return a structured report.
+- OBIS tool checks run in the internal service using selected
+  [`iobis/obistools`](https://github.com/iobis/obistools) checks plus
+  project-specific Event and eMoF checks. Their results and warnings are added
+  to `validation-report.json`.
 
-The workbook's occurrence examples appear to swap `scientificName` and
-`scientificNameID`; this contract corrects that. `scientificName` contains the
-name, and `scientificNameID` contains its identifier. The workbook's sample
-capitalization `Presence` is normalized to `present`.
+## Files in the ZIP
 
-## ExtendedMeasurementOrFact extension
+The export ZIP contains three data tables and three files that describe or report on the archive.
 
-Use numeric measurements, not source-field names or identifier strings, in
-`measurementValue`. Image-level measurements have an empty `occurrenceID`;
-annotation-level measurements link to both the image Event and the Occurrence.
+### Data tables
 
-| Darwin Core term | Workbook rank | Source and mapping | Rule or qualification |
-| --- | --- | --- | --- |
-| `eventID` | Highly recommended | Image UUID | Child image Event identifier. |
-| `occurrenceID` | Mandatory if it exists | Annotation UUID | Blank for image area; annotation's Occurrence ID for annotation dimension. |
-| `measurementType` | Highly recommended | Image area or annotation dimension | Use `image area` and `annotation dimension`. The workbook's “annotation size” is refined because the model stores a length/diameter in pixels, not area. |
-| `measurementTypeID` | Mandatory if it exists | Workbook candidate vocabulary identifiers | Leave blank until a term that describes the measurement type is verified. P06 identifiers below describe units and must not go here. The workbook lists P01 `LGPIXEL1` as an annotation-size candidate; verify its definition before adopting it. No image-area type identifier is established in the workbook. |
-| `measurementValue` | Highly recommended | `image-area-square-meter`; `annotation-measurement` | Use the actual numeric `image.area_square_meters` or `annotation.dimension_pixels` value. Omit the row when the value is missing. |
-| `measurementUnit` | Mandatory if a value exists | Measurement type | Image area: `Square metres`. Annotation dimension: `Pixels`. |
-| `measurementUnitID` | Mandatory if a unit exists | NERC P06 | Image area: `http://vocab.nerc.ac.uk/collection/P06/current/UMSQ/`. Pixels: `http://vocab.nerc.ac.uk/collection/P06/current/PIXY/`. |
-
-Measurement values must be finite and non-negative. The P06 identifiers in the
-workbook are unit identifiers, so they belong in `measurementUnitID`, not
-`measurementTypeID`.
-
-### Confidence scores
-
-The Occurrence tab maps detection and classification confidence to
-`identificationVerificationStatus`. That is not semantically appropriate:
-confidence is numeric, while verification status is categorical. The export
-derives status from reviewer/origin information as described above and does not
-export confidence scores as eMoF rows until their measurement
-types, units, and any vocabulary identifiers have been agreed.
-
-## Workbook mappings not emitted as direct fields
-
-| Workbook proposal | Contract treatment |
+| File | What it contains |
 | --- | --- |
-| `image-quality` → `dataGeneralizations` | Not equivalent; leave `dataGeneralizations` blank unless the data was actually generalized. |
-| `label-set-catalogue` → `catalogNumber` | Not equivalent; use the catalogue URI in `identificationReferences`. |
-| Annotation-set related materials → `associatedMedia` | Use `associatedReferences`; `associatedMedia` identifies the image. |
-| Image-set creators and annotation-set creators → `identifiedBy` | Do not imply they identified the taxon. Put dataset creators in EML; use annotation reviewer/creator for taxon identification provenance. |
-| Confidence scores → `identificationVerificationStatus` | Keep numeric confidence separate from categorical verification status; eMoF mapping is deferred. |
-| Image-set example locality/location values | Do not hard-code; populate only from reliable record-specific metadata. |
-| `P06/UMSQ` and `P06/PIXY` → `measurementTypeID` | These identify measurement units; write them to `measurementUnitID`. |
+| `event.csv` | The Event hierarchy: one parent row for each represented image set, followed by one child row for each image in that set. |
+| `occurrence.csv` | One row per exported annotation. Each row points to the child Event for the image on which the annotation appears. |
+| `extendedmeasurementorfact.csv` | Measurements with available numeric values: image area and annotation dimension. Image area links to an Event; annotation dimension links to both an Event and its Occurrence. |
 
-## Missing values and local validation
+### Archive metadata and report
 
-Before writing a generated archive, local validation parses `meta.xml` and
-`eml.xml` as XML. It checks the DwC-A root and row types, expected CSV locations,
-field mapping counts, identifier/core-link indices, EML 2.2 namespace and root,
-required dataset metadata elements, non-empty title/date/language/abstract,
-and the `meta.xml` reference to `eml.xml`. XML findings are blocking archive
-errors and appear in the normal `errors` list with code
-`invalid_archive_metadata`. Metadata completeness assumptions that are allowed
-remain non-blocking `metadata_warnings`.
+| File | What it does |
+| --- | --- |
+| `meta.xml` | Describes how the tables fit together. It declares `event.csv` as the core table, identifies the row type of each table, names each CSV file, and maps columns to Darwin Core or OBIS terms. |
+| `eml.xml` | Provides dataset-level metadata in EML 2.2 format, including the title, abstract, creator, publisher, licence when available, and taxonomic coverage when available. |
+| `validation-report.json` | Records archive-check results and warnings, row counts, metadata warnings, and the outcome of OBIS tool checks. |
 
-This is a structural check for the generated metadata contract. It does not
-perform full XSD validation against the published EML or Darwin Core Text
-schemas; those schemas are not bundled in the application and are not fetched
-at request time.
+### CSV format and links
 
-- Missing `scientificNameID` is allowed and reported as a warning.
-- Missing required `scientificName` prevents archive generation and is reported
-  with the affected record and field.
-- Event date, latitude, and longitude may be inherited through `parentEventID`.
-  Every Event referenced by an Occurrence must provide these values itself or
-  through an ancestor. Depth remains strongly recommended rather than required.
-- Missing optional values remain blank; unknown values are never represented as
-  zero. Zero coordinate uncertainty is invalid.
-- Unsupported annotation-origin values, invalid coordinates, malformed dates,
-  and non-finite or negative measurements are errors.
-- Event/Occurrence/eMoF identifiers must be unique as appropriate, and every
-  extension reference must resolve to an Event or Occurrence.
-- eMoF measurement values must be numeric, and each approved measurement type
-  must use its matching unit label and P06 unit identifier.
-- Event IDs and Occurrence IDs must follow the export UUID hierarchy. Root
-  image-set Events use `Event`; image Events use `StillImage` and point directly
-  to a matching root UUID. Parent links must resolve and cannot form cycles.
-- Optional `locationID`, taxon IDs, identifier URIs, media/reference URIs, and
-  eMoF type/unit identifiers must be absolute URIs when populated. The
-  human-readable `identificationReferences` field remains free text because it
-  includes model provenance labels as well as possible references.
-- eMoF rows must reference image-level Events. `image area` has no Occurrence
-  link, while `annotation dimension` must link to an Occurrence on the same
-  Event. A supplied `measurementTypeID` must be an absolute URI; it remains
-  optional until an approved measurement-type vocabulary mapping is selected.
+The CSV files are UTF-8, comma-separated, and include a header row. Values that contain commas or quotes are quoted and escaped using standard CSV rules. Each record ends with a newline.
 
-The Python archive service validates these conditions before producing a ZIP.
-Blocking findings raise a structured validation error rather than emitting a
-partial archive. A successful archive contains the full validation report,
-including record counts and warnings such as missing AphiaIDs. The DwC-A
-metadata declares Event as the core, Occurrence as an Event extension, and the
-OBIS ExtendedMeasurementOrFact extension linked to Events and Occurrences.
-The report summary contains row and issue counts; each finding includes its
-table, record identifier when available, field, stable code, and message.
-When source transformation fails before all rows have been built, the row
-counts are `null` because the full table counts are not available.
+Optional values that are missing or unknown are left blank. The exporter does not substitute zero or use a default value. Dates use ISO 8601 text. Coordinates, depths, and measurements are written as numeric text.
 
-## Validation status fields
+The Event table is the archive's **core**. The first column in
+`occurrence.csv` and `extendedmeasurementorfact.csv` is `eventID`, which links
+each extension row to an Event. In `meta.xml`, that first extension column is
+declared as `coreid`. For annotation-dimension measurements, `occurrenceID`
+provides an additional link to the matching Occurrence.
 
-Export-time Python checks determine `archive_valid`. After a locally valid
-archive is packaged, the API sends it to the internal R validator. Its result is recorded under
-`independent_validation.status` (`completed`, `unavailable`, or `not_run`),
-`independent_validation.checks_passed`, and `independent_validation.report`. If the
-service is unavailable, the ZIP is still returned with a warning in
-`independent_validation.warning`.
+`meta.xml` and `eml.xml` describe different things and use different XML
+formats. The DwC-A structure is documented in `meta.xml`; dataset-level
+descriptive metadata is recorded in `eml.xml`.
 
-An independent report with `checks_passed: false` is also included without
-discarding the locally valid archive. Consumers can inspect its issues while
-distinguishing an independent-check failure from a local archive-generation
-failure.
+## DwC-A descriptor (`meta.xml`)
 
-`publication_ready` is `null`: passing local and selected independent checks
-does not certify that a dataset is ready for or accepted by OBIS. Missing `scientificNameID` is downgraded to a
-warning in the R report because OBIS describes that field as strongly
-recommended, while `scientificName` is required. When available, the LSID
-should identify the same scientific name supplied in `scientificName`.
+`meta.xml` is the Darwin Core Text descriptor for the archive. It is not a
+table of observations and does not contain the dataset's title, abstract, or
+creator information. It tells DwC-A software how to read the CSV files and
+connect their rows.
 
-The independent service runs pinned `iobis/obistools` checks for Event IDs,
-extension links, required Occurrence fields after Event inheritance, and date
-format, plus archive-specific checks for URI syntax, exporter Event type
-conventions, and eMoF measurement values, units, and links. It does not run
-on-land, bathymetry, live WoRMS name matching, or full metadata XSD checks.
-Python performs the structural `meta.xml`/`eml.xml` checks before archive
-creation. Neither validation result alone is a complete OBIS publication
-assessment.
+The descriptor declares:
 
-The public endpoint is `GET /api/annotations/search/export/obis/`. It shares
-the normal search validation and filtered queryset, and returns a ZIP download
-when validation succeeds. On blocking validation errors it returns
-`422 Unprocessable Entity` with an RFC 9457 problem response containing the full
-`validation_report`; no partial archive is sent.
+- `event.csv` as the **core** file, with row type Darwin Core `Event`;
+- the Event identifier at column index `0`;
+- `occurrence.csv` as an `Occurrence` extension;
+- `extendedmeasurementorfact.csv` as the OBIS
+  `ExtendedMeasurementOrFact` extension;
+- each file's location and CSV settings, including UTF-8 encoding, comma
+  delimiters, quoted fields, newline records, and one header row to ignore;
+- the Darwin Core or OBIS term for each mapped CSV column.
 
-Independent validation is available at
-`POST /api/obis-validation/`. It accepts a multipart
-`file` containing the exported ZIP and forwards the raw archive to the isolated
-Docker `obis-validator` service. It is separate from export so validator
-downtime cannot prevent archive generation.
+For each extension, `coreid` points at column index `0`, the `eventID` field.
+That value must match an Event identifier from `event.csv`. Extension fields
+after `eventID` are mapped starting at index `1`. `eventID` is used as the
+link to the core rather than repeated as an ordinary extension field mapping.
+The Occurrence extension also contains `occurrenceID`, which eMoF rows use to
+refer to a specific annotation measurement.
 
-See the [OBIS validator service documentation](OBIS_VALIDATOR.md) for its
-internal endpoints, safety limits, container workflow, and Helm configuration.
+Because the `eml.xml` is also included in the exported files, `meta.xml` also has a `metadata="eml.xml"`
+attribute. This connects the archive descriptor to its EML dataset metadata.
 
-## References and next steps
+## Record identity and links
 
-- [OBIS data mapping](https://manual.obis.org/data_map.html)
-- [OBIS Darwin Core Archive format](https://manual.obis.org/data_format.html)
-- [OBIS multimedia data](https://manual.obis.org/other_data_types.html#multimedia-data-acoustic-imaging)
-- [Darwin Core text guide](https://dwc.tdwg.org/text/)
-- [Darwin Core terms](https://dwc.tdwg.org/terms/)
+IDs use canonical UUID strings from the database and a colon separator:
 
-Dataset-level EML and external OBIS or GBIF validation remain follow-up work.
-The R `obistools` package runs only in the independent validator container; it
-is not a dependency of the main API process. Checks requiring live taxonomy,
-land masks, or bathymetry remain follow-up quality-control steps.
+| Record | `eventID` or `occurrenceID` | Parent/link |
+| --- | --- | --- |
+| Image-set Event | Image-set UUID | No parent. |
+| Image Event | `{image-set-uuid}:{image-uuid}` | `parentEventID` is the image-set UUID. |
+| Occurrence | `{image-eventID}:{annotation-uuid}` | `eventID` is the image Event ID. |
+| Image-area eMoF | No separate ID | `eventID` is the image Event; `occurrenceID` is blank. |
+| Annotation-dimension eMoF | No separate ID | `eventID` is the image Event; `occurrenceID` is the matching annotation Occurrence ID. |
+
+A parent Event groups the images from one image set. Every image Event points
+directly to that parent. Occurrences and measurements point to the image
+Event. These links make it possible to follow a measurement or annotation back to its image and image set.
+
+## Event table mapping
+
+The Event table has the 17 columns declared in `meta.xml`:
+
+```text
+eventID,type,parentEventID,eventDate,decimalLongitude,decimalLatitude,
+minimumDepthInMeters,maximumDepthInMeters,coordinateUncertaintyInMeters,
+institutionCode,datasetName,footprintWKT,dataGeneralizations,eventRemarks,
+samplingProtocol,locationID,locality
+```
+
+The workbook's Event tab proposes a parent row and image rows. The export
+implements that parent/child pattern as follows:
+
+| Field | Image-set parent Event | Image child Event | Mapping assumption |
+| --- | --- | --- | --- |
+| `eventID` | Image-set UUID | `{image-set-uuid}:{image-uuid}` | Stable source-record identifiers. |
+| `type` | `Event` | `StillImage` | Each child represents one stored image, even if the broader collection may include video or another media source. |
+| `parentEventID` | Blank | Image-set UUID | Child links directly to its image-set Event. |
+| `eventDate` | Image-set date/time | Image date/time | ISO-formatted date/time. Child value may be blank and inherit through its parent during validation. |
+| `decimalLongitude` | Image-set longitude | Image longitude | Decimal degrees, east positive. |
+| `decimalLatitude` | Image-set latitude | Image latitude | Decimal degrees, north positive. |
+| `minimumDepthInMeters` | Converted image-set altitude, if below sea level | Converted image altitude, if below sea level | The source is camera-centre altitude, with some transformation: negative altitude becomes positive-down depth; positive altitude and missing altitude are left blank; the same point depth is written as minimum and maximum. |
+| `maximumDepthInMeters` | Same as minimum depth | Same as minimum depth | No sampled depth range is inferred from one camera-centre coordinate. |
+| `coordinateUncertaintyInMeters` | Image-set uncertainty | Image uncertainty | Leave blank when not known. Archive checks reject zero uncertainty. |
+| `institutionCode` | `BODC` | `BODC` | Project-approved constant. |
+| `datasetName` | Image-set name | Image-set name | Repeated on both parent and child to make each row understandable on its own. |
+| `footprintWKT` | Bounding rectangle, if all four bounds are finite and ordered | Blank | WKT polygon uses longitude as x and latitude as y. Invalid, incomplete, or inverted bounds do not produce a polygon. |
+| `dataGeneralizations` | Blank | Blank | The workbook suggests image quality, but quality is not a generalization of data precision or completeness. I suggest to not include it here unless actual generalization is available. |
+| `eventRemarks` | Labeled project, context, acquisition, quality, and scale reference values | Blank | Include available values only, that are joined together using semicolons. For the export process from the search endpoint, annotation-set context is not copied here because it belongs to the annotation dataset and may vary within a search export. |
+| `samplingProtocol` | Labeled platform, sensor, acquisition settings, deployment, and fauna-attraction values | Blank | Available values only, and acquisition settings are serialized as JSON. |
+| `locationID` | Blank | Blank | The workbook uses "Greater Haig Fras Marine Conservation Zone" as an example. However, the correct mapping was not defined in the file. Because of that, this fiels was omitted. |
+| `locality` | Blank | Blank | The workbook uses "Northeast Atlantic" as an example. However, the correct mapping was not defined in the file. Because of that, this fiels was omitted. |
+
+The workbook marks terms with OBIS recommendation ranks such as Mandatory,
+Highly Recommended, and Recommendable. Those labels describe the term's OBIS
+recommendation level. They do not by themselves mean the archive checks reject a
+row. For example, the workbook labels depth Mandatory, but depth is optional
+in the exporter because the camera altitude may be unknown or above sea
+level. Missing depth is left blank and may be reported as an OBIS tool
+recommendation warning.
+
+Likewise, the workbook's mapping cells written in red
+identify unmapped or unresolved proposals. In these cases, the export does not use any default values for it, leaving it blank.
+
+The API currently emits a parent Event for each image set represented by at least
+one exported annotation. An image set with no matching annotation is not added
+to the archive by this export path.
+
+## Occurrence table mapping
+
+The Occurrence table has 15 columns:
+
+```text
+eventID,occurrenceID,basisOfRecord,occurrenceStatus,scientificName,
+scientificNameID,identificationQualifier,identifiedBy,identifiedByID,
+identificationVerificationStatus,identificationReferences,catalogNumber,
+occurrenceRemarks,associatedMedia,associatedReferences
+```
+
+There is one Occurrence row per annotation.
+
+| Field | Source and transformation | Assumption |
+| --- | --- | --- |
+| `eventID` | Image Event ID | Links the annotation to the image on which it appears. |
+| `occurrenceID` | `{eventID}:{annotation-uuid}` | Unique stable identifier for this annotation record. |
+| `basisOfRecord` | `human` is mapped to `HumanObservation` and `algorithm` or `combination` are mapped to `MachineObservation` | Unsupported origin values block export. A combined human/machine process maps to MachineObservation. |
+| `occurrenceStatus` | Constant `present` | Every row represents a detected/annotated taxon. Absence records are not currently created. |
+| `scientificName` | Label's lowest taxonomic name | The identification qualifier remains a separate field. Missing name is a blocking error. |
+| `scientificNameID` | AphiaID formatted as `urn:lsid:marinespecies.org:taxname:{AphiaID}` | Missing AphiaID is permitted with a warning. A supplied ID must be a positive AphiaID and an absolute URI. |
+| `identificationQualifier` | Label's identification qualifier, such as `cf.` or `aff.` | Describes uncertainty or qualification of the taxon identification. Kept separate from `scientificName`. |
+| `identifiedBy` | Human reviewer, otherwise annotation creator | Image-set and AnnotationSet creators are not automatically taxon identifiers. |
+| `identifiedByID` | URI of the selected reviewer/creator, when present | Must be an absolute URI when populated. |
+| `identificationVerificationStatus` | If a reviewer is present, the value is `ValidatedByHuman`. If unreviewed algorithm/combination, the value is `PredictedByMachine`. It is left blank if neither applies | The workbook suggests to use the confidence scores. However, these values are numeric and do not establish a categorical verification status. |
+| `identificationReferences` | Label-set catalogue URI plus available detection/classification model ID, name, version, handle, and score type | Labeled model provenance is joined with `|`. It is not treated as one URI because some components are descriptive text. |
+| `catalogNumber` | Blank | This field identifies an occurrence record in a collection or dataset. A label-set catalogue identifies a taxonomic reference source, so it is included in `identificationReferences` instead. |
+| `occurrenceRemarks` | Annotation additional information | Copied when present. |
+| `associatedMedia` | Image handle | Identifies the image media when a handle exists. In the workbook, this has been mapped to the related material columns, although we consider the data to be more associated with the `associatedReferences` column. |
+| `associatedReferences` | AnnotationSet related-material URIs | Related literature or material references are not media files. Multiple values are separated with `|`. |
+
+## eMoF table mapping
+
+The ExtendedMeasurementOrFact (eMoF) table has seven columns. Each row
+describes one measurement associated with an image Event, and optionally with
+an Occurrence:
+
+```text
+eventID,occurrenceID,measurementType,measurementTypeID,measurementValue,
+measurementUnit,measurementUnitID
+```
+
+| Field | Source and transformation | Assumption |
+| --- | --- | --- |
+| `eventID` | ID of the image Event | Every measurement belongs to the image where the area or annotation was recorded. |
+| `occurrenceID` | Blank for image area; matching Occurrence ID for annotation dimension | Only a measurement about a particular annotation links to that Occurrence. |
+| `measurementType` | `image area` or `annotation dimension` | These names identify the two measurement kinds currently supported by the exporter. |
+| `measurementTypeID` | Blank | No approved identifier for either measurement type has been agreed. The workbook's P01 `LGPIXEL1` candidate is not used until its meaning is confirmed. |
+| `measurementValue` | Image area in square metres or annotation dimension in pixels | Emit a row only when a source value exists. The value must be numeric, finite, and non-negative. |
+| `measurementUnit` | `Square metres` for image area; `Pixels` for annotation dimension | The label must match the measurement type. |
+| `measurementUnitID` | P06 `UMSQ` for image area; P06 `PIXY` for annotation dimension | These P06 identifiers describe units, so they belong here rather than in `measurementTypeID`. |
+
+### Measurement rows currently produced
+
+| Measurement | Source value | `occurrenceID` | Output unit |
+| --- | --- | --- | --- |
+| Image area | Image area in square metres | Blank | `Square metres`; `http://vocab.nerc.ac.uk/collection/P06/current/UMSQ/` |
+| Annotation dimension | Annotation dimension in pixels | Matching Occurrence ID | `Pixels`; `http://vocab.nerc.ac.uk/collection/P06/current/PIXY/` |
+
+The workbook calls the second measurement "annotation size". The exporter uses
+"annotation dimension" because the source field stores a pixel dimension and
+does not establish an area measurement. An image-area row links only to its
+image Event. An annotation-dimension row links to both its image Event and
+matching Occurrence.
+
+### Confidence measurements
+
+The table can also represent numeric confidence, but the exporter does not yet
+create confidence rows. A future mapping could use a `measurementType` such as
+`classification confidence`, put the numeric score in `measurementValue`, and
+link the row to the annotation's Event and Occurrence. Before adding this, the
+project needs to confirm what the score means, its scale (for example, 0–1 or
+0–100), the unit label, and whether an approved `measurementTypeID` or
+`measurementUnitID` exists. Detection and classification confidence should be
+separate rows if both are exported, because they describe different scores.
+
+
+## EML dataset metadata (`eml.xml`)
+
+`eml.xml` is an EML 2.2 document describing the dataset as a whole. It contains
+dataset-level information, not Event, Occurrence, or eMoF rows. Both export
+routes create it, and `meta.xml` references it as described above.
+
+The document has an EML `dataset` element. The generated dataset metadata
+includes `title`, `creator`, `metadataProvider`, `pubDate`, `language`,
+`abstract`, `citation`, `contact`, and `publisher`. It can also include
+`intellectualRights` for a licence, `project` for project/funding details,
+`methods` for known method descriptions, and `coverage` for taxonomy returned
+by the WoRMS cache. These describe the exported dataset as a whole, and do not
+replace the row-level records in the CSV tables.
+
+Related to the generated `eml.xml`, there are some important assumptions descrived below:
+
+- For Annotation-set export, it uses the set name as title and uses available set
+  abstract/objective, creators, project, funding, and licence metadata.
+- For the obis export from the search endpoint outputs, it has a generated title/citation and a short generated
+  abstract because the result may combine multiple sets and is not a persistent
+  dataset publication.
+- **Citation** uses available source citation text (`copyright` when that is
+  the only source text). Otherwise a dated generated citation is written and a
+  metadata warning is reported. It does not imply a DOI or persistent archive
+  identity.
+- **Publisher, metadata provider, and fallback contact/creator** use BODC for
+  now. The publisher and metadata-provider roles do not assert that BODC
+  collected the data. The BODC contact details are used as fallback contact
+  metadata, and source contact details are not required for export.
+- **Language** defaults to English (`xml:lang="en"`, EML language `eng`).
+- **Licence** comes from the AnnotationSet for a set export. A search export
+  does not select one licence if matched sets may have different licences. In this case,
+  it is left empty and a metadata warning is reported.
+- **Taxonomic coverage** is built from distinct AphiaIDs in the Occurrences.
+  The API sends the unique IDs in one bulk request to the `worms-cache` service and adds
+  returned taxa and higher classifications. If the `worms-cache` service is unavailable,
+  the archive still builds, the section is omitted, and a metadata warning is
+  included.
+- **Methods** use distinct non-empty sampling protocol descriptions. No
+  unrecorded sampling or quality-control method is added as default.
+
+No separate publication table currently records a registered DOI, citation,
+or immutable export version. Those can be added if a future repository
+publication workflow requires persistent metadata.
+
+## Validation during export
+
+Export has two validation layers:
+
+1. **Table and mapping checks in Python** confirm required fields, valid types
+   and identifiers, unique IDs, Event parent relationships, Event inheritance,
+   URI syntax, measurement values/units, and Event/Occurrence/eMoF links.
+2. **Generated XML checks in Python** parse `meta.xml` and `eml.xml`, confirm
+   the expected DwC-A core and extensions, filenames and field mappings,
+   identifier/coreid indexes, EML 2.2 root and namespace, required non-empty
+   dataset metadata, and the link from `meta.xml` to `eml.xml`.
+3. **OBIS tool checks in R** run after the Python archive checks pass. The
+   service runs selected `obistools` checks plus project-specific Event and
+   eMoF checks. Its result is embedded in `validation-report.json`. If the
+   service is unavailable, the API still returns an archive that passed its
+   archive checks, but the report records `obis_tool_validation.status: unavailable`
+   and a warning.
+
+The Python XML check is a structural contract check, not full XML Schema (XSD)
+validation. The OBIS tool service documentation also lists checks it excludes.
+See [OBIS validator](OBIS_VALIDATOR.md) for the full sequence and scope.
+
+`archive_checks_passed` means the archive passed the API's record and generated
+metadata checks. `obis_tool_validation.checks_passed` reports whether the
+selected OBIS tool checks found errors. They have different scopes, and neither
+field alone means that the dataset is ready for OBIS publication. Publication
+readiness also requires curation and metadata decisions beyond the checks
+implemented here.
+
+## Validation report contents
+
+`validation-report.json` includes:
+
+- `archive_checks_passed`: whether blocking archive checks passed;
+- `summary`: Event, Occurrence, and eMoF row counts and archive-check error/warning
+  counts;
+- `errors`: blocking findings with table, row identifier, field, code, and
+  message;
+- `warnings`: non-blocking record findings, including missing AphiaIDs;
+- `metadata_warnings`: EML assumptions or unavailable optional taxonomy
+  enrichment;
+- `obis_tool_validation`: `status`, `checks_passed`, `warning`, and the
+  returned OBIS tool report when available;
+- `publication_ready`: left unset because the implemented checks do not certify
+  publication readiness.
+
+When source transformation fails before complete tables exist, row counts may
+be `null`. Archive-check errors prevent the ZIP from being created. Missing
+optional values are represented as blank and do not become invented defaults.

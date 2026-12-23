@@ -1,4 +1,4 @@
-"""Tests for the independent OBIS validator client."""
+"""Tests for the OBIS tool validation client."""
 
 import io
 import zipfile
@@ -44,7 +44,7 @@ class ObisValidatorClientTests(SimpleTestCase):
         self.assertEqual(mocked_post.call_args.kwargs["timeout"], 30)
 
     def test_incomplete_archive_is_rejected_before_request(self) -> None:
-        """Missing DwC-A files fail local validation."""
+        """Missing DwC-A files fail archive safety checks before tool validation."""
         with self.assertRaisesRegex(InvalidObisArchive, "meta.xml"):
             validate_obis_archive(_archive_bytes(include_meta=False))
 

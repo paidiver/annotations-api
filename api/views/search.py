@@ -43,7 +43,7 @@ from api.services.obis.archive import (
 )
 from api.services.obis.eml import build_obis_eml
 from api.services.obis.export import ObisTableBuildError, build_obis_tables
-from api.services.obis.validator_client import add_independent_validation
+from api.services.obis.validator_client import add_obis_tool_validation
 
 MIN_CHARS_FOR_PARTIAL_MATCH = 3
 
@@ -456,7 +456,7 @@ class AnnotationSearchViewSet(GenericViewSet):
             tables = build_obis_tables(filtered_queryset)
         except ObisTableBuildError as exc:
             report: ValidationReport = {
-                "archive_valid": False,
+                "archive_checks_passed": False,
                 "summary": {
                     "event_count": None,
                     "occurrence_count": None,
@@ -476,7 +476,7 @@ class AnnotationSearchViewSet(GenericViewSet):
                 "warnings": [],
                 "metadata_warnings": [],
                 "publication_ready": None,
-                "independent_validation": {"status": "not_run", "checks_passed": None, "warning": None, "report": None},
+                "obis_tool_validation": {"status": "not_run", "checks_passed": None, "warning": None, "report": None},
             }
             return _obis_validation_error_response(report)
         try:
@@ -497,7 +497,7 @@ class AnnotationSearchViewSet(GenericViewSet):
                 ),
             )
             archive, _ = build_obis_archive(tables, eml_xml=eml_xml, metadata_warnings=metadata_warnings)
-            archive = add_independent_validation(archive)
+            archive = add_obis_tool_validation(archive)
         except ObisArchiveValidationError as exc:
             return _obis_validation_error_response(exc.report)
 

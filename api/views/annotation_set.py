@@ -17,7 +17,7 @@ from api.serializers import AnnotationSetModelSerializer, AnnotationSetSerialize
 from api.services.obis.archive import ObisArchiveValidationError, ValidationReport, build_obis_archive
 from api.services.obis.eml import build_obis_eml
 from api.services.obis.export import ObisTableBuildError, build_obis_tables
-from api.services.obis.validator_client import add_independent_validation
+from api.services.obis.validator_client import add_obis_tool_validation
 from api.views.set_filters import filter_set_queryset
 
 ANNOTATION_SET_FILTERS = {
@@ -123,10 +123,10 @@ class AnnotationSetViewSet(viewsets.ModelViewSet):
                 method_descriptions=methods,
             )
             archive, _ = build_obis_archive(tables, eml_xml=eml_xml, metadata_warnings=metadata_warnings)
-            archive = add_independent_validation(archive)
+            archive = add_obis_tool_validation(archive)
         except ObisTableBuildError as exc:
             report: ValidationReport = {
-                "archive_valid": False,
+                "archive_checks_passed": False,
                 "summary": {
                     "event_count": None,
                     "occurrence_count": None,
@@ -146,7 +146,7 @@ class AnnotationSetViewSet(viewsets.ModelViewSet):
                 "warnings": [],
                 "metadata_warnings": [],
                 "publication_ready": None,
-                "independent_validation": {"status": "not_run", "checks_passed": None, "warning": None, "report": None},
+                "obis_tool_validation": {"status": "not_run", "checks_passed": None, "warning": None, "report": None},
             }
             return Response(
                 {"detail": "The annotation set contains records that cannot be exported.", "validation_report": report},

@@ -137,12 +137,12 @@ metadata provider, and contact. Dynamic search exports have no persistent DOI or
 UUID. Missing source citations use a generated citation and produce a
 `metadata_warnings` entry in `validation-report.json`.
 
-Export generation runs local Python checks and then attempts the independent R
-checks. `archive_valid` describes local archive validation;
-`independent_validation.status` and `independent_validation.checks_passed` describe the
+Export generation runs archive checks in Python and then attempts the OBIS tool
+checks in R. `archive_checks_passed` describes the archive checks;
+`obis_tool_validation.status` and `obis_tool_validation.checks_passed` describe the
 R result. `publication_ready` is `null` because these checks do not establish
 OBIS publication approval. If the R service is unavailable, the ZIP is still
-returned with `independent_validation.status: "unavailable"` and a warning.
+returned with `obis_tool_validation.status: "unavailable"` and a warning.
 
 To export one annotation set with its set-level title, creators, abstract,
 funding, project, and licence, use:
@@ -164,7 +164,7 @@ curl -sS -X POST "$API_BASE/api/obis-validation/" \
   -F 'file=@obis-dwca.zip;type=application/zip'
 ```
 
-This forwards the archive to the internal `obis-validator` service. Its report
+This forwards the archive to the internal OBIS tool validation service. Its report
 identifies the pinned `obistools` revision, `checks_passed`, and the selected
 checks that ran. Passing those checks is not a complete OBIS publication
 assessment. See the

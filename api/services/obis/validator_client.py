@@ -1,4 +1,4 @@
-"""Client for the independent obistools validation service."""
+"""Client for the OBIS tool validation service."""
 
 from __future__ import annotations
 
@@ -45,8 +45,8 @@ def validate_obis_archive(archive: bytes) -> dict[str, Any]:
     return result
 
 
-def add_independent_validation(archive: bytes) -> bytes:
-    """Run independent OBIS checks and embed their outcome in a generated ZIP.
+def add_obis_tool_validation(archive: bytes) -> bytes:
+    """Run OBIS tool checks and embed their outcome in a generated ZIP.
 
     If the validator service is unavailable, preserve the generated archive and
     report the unavailable status instead of failing export creation.
@@ -55,26 +55,26 @@ def add_independent_validation(archive: bytes) -> bytes:
         archive: A locally validated generated Darwin Core Archive.
 
     Returns:
-        A ZIP archive whose validation report includes independent check status.
+        A ZIP archive whose validation report includes OBIS tool check status.
     """
     try:
         validation = validate_obis_archive(archive)
     except InvalidObisArchive as exc:
-        independent = {
+        tool_result = {
             "status": "not_run",
             "checks_passed": None,
-            "warning": f"Independent OBIS checks did not run: {exc}",
+            "warning": f"OBIS tool checks did not run: {exc}",
             "report": None,
         }
     except requests.RequestException as exc:
-        independent = {
+        tool_result = {
             "status": "unavailable",
             "checks_passed": None,
-            "warning": f"Independent OBIS checks could not run: {exc}",
+            "warning": f"OBIS tool checks could not run: {exc}",
             "report": None,
         }
     else:
-        independent = {
+        tool_result = {
             "status": "completed",
             "checks_passed": bool(validation.get("checks_passed", False)),
             "warning": None,
@@ -91,7 +91,7 @@ def add_independent_validation(archive: bytes) -> bytes:
             content = source.read(item.filename)
             if item.filename == "validation-report.json":
                 report = json.loads(content)
-                report["independent_validation"] = independent
+                report["obis_tool_validation"] = tool_result
                 content = json.dumps(report, ensure_ascii=False, indent=2, allow_nan=False).encode("utf-8")
             output.writestr(item, content)
     return output_buffer.getvalue()

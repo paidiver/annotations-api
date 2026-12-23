@@ -110,6 +110,9 @@ WORMS_API_BASE_URL=https://marinespecies.org/rest # Base URL for the WoRMS API
 CACHED_WORMS_API_BASE_URL=https://worms-cache.paidiver.site/api # Base URL for the cached WoRMS API (can point to local instance if needed)
 CACHED_WORMS_API_TOKEN=mysecrettoken # Token for authenticating with the cached WoRMS API
 OBIS_VALIDATOR_URL=http://obis-validator:8080 # Internal OBIS validator service URL
+OBIS_VALIDATOR_TIMEOUT_SECONDS=120 # Timeout for OBIS validator service requests
+OBIS_VALIDATOR_MAX_UPLOAD_BYTES=52428800 # Maximum size of uploaded archives (50 MiB)
+OBIS_VALIDATOR_MAX_EXPANDED_BYTES=262144000 # Maximum size of uncompressed archives (250 MiB)
 ```
 
 2. Build and run the stack
@@ -203,7 +206,6 @@ Apply migrations:
 ```bash
 docker compose -f docker/docker-compose.yml exec api python manage.py migrate
 ```
-
 
 ### API Token Generation
 
